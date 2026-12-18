@@ -149,3 +149,486 @@ function injectStyles() {
     document.head.appendChild(style);
 }
 
+// ==========================================
+// RENDER
+// ==========================================
+function renderShell() {
+    return `
+        <section class="bs-wrap">
+            <header class="bs-head">
+                <div>
+                    <h1><i class="fa-solid fa-image"></i> Branding &amp; Logo</h1>
+                    <p>Kelola aset branding global (logo utama, favicon, ikon, OG image, watermark).
+                       File diunggah ke Cloudinary melalui signed upload; perubahan baru tampil di website setelah disimpan.</p>
+                </div>
+                <div class="bs-meta-box" id="bs-updated">Memuat status...</div>
+            </header>
+
+            <div id="bs-alert" class="bs-alert" role="status" aria-live="polite" hidden></div>
+
+            <div class="bs-grid" id="bs-grid">
+                ${ASSETS.map(cardHTML).join('')}
+            </div>
+
+            <footer class="bs-footer">
+                <label class="bs-alt">Teks alternatif logo (alt)
+                    <input id="bs-alt" type="text" maxlength="120" placeholder="Robopanda" autocomplete="off">
+                </label>
+                <button class="bs-btn" id="bs-reload" type="button">
+                    <i class="fa-solid fa-rotate-right"></i> Muat Ulang
+                </button>
+                <button class="bs-btn primary" id="bs-save" type="button">
+                    <i class="fa-solid fa-floppy-disk"></i> Simpan Perubahan
+                </button>
+            </footer>
+        </section>`;
+}
+
+function cardHTML(asset) {
+    return `
+        <article class="bs-card" data-key="${asset.key}">
+            <div class="bs-preview">
+                <img data-preview alt="" hidden>
+                <span class="bs-empty" data-empty>Belum ada</span>
+            </div>
+            <div class="bs-body">
+                <h2>${asset.label}</h2>
+                <p class="hint">${asset.hint}</p>
+                <label class="bs-url">URL publik
+                    <input data-url type="url" inputmode="url" placeholder="https://..." autocomplete="off">
+                </label>
+                <div class="bs-actions">
+                    <button class="bs-btn" type="button" data-action="pick">
+                        <i class="fa-solid fa-upload"></i> Upload
+                    </button>
+                    <button class="bs-btn" type="button" data-action="copy">
+                        <i class="fa-solid fa-copy"></i> Salin
+                    </button>
+                    <button class="bs-btn danger" type="button" data-action="clear">
+                        <i class="fa-solid fa-trash"></i> Hapus
+                    </button>
+                </div>
+                <p class="bs-meta" data-meta></p>
+                <input type="file" accept="${asset.accept}" data-file hidden>
+            </div>
+        </article>`;
+}
+
+function renderState() {
+    ASSETS.forEach(asset => {
+        const card = document.querySelector(`.bs-card[data-key="${asset.key}"]`);
+        if (!card) return;
+
+        const url = String(state[asset.key] || '').trim();
+        const img = card.querySelector('[data-preview]');
+        const empty = card.querySelector('[data-empty]');
+        const input = card.querySelector('[data-url]');
+        const meta = card.querySelector('[data-meta]');
+
+        if (img) {
+            if (url) {
+                img.src = url;
+                img.hidden = false;
+            } else {
+                img.removeAttribute('src');
+                img.hidden = true;
+            }
+        }
+        if (empty) empty.hidden = Boolean(url);
+        if (input) input.value = url;
+        if (meta) {
+            meta.textContent = busyKey === asset.key
+                ? 'Mengunggah...'
+                : (url ? 'Tersimpan sebagai URL publik.' : 'Belum ada file.');
+        }
+
+        card.querySelectorAll('button').forEach(btn => {
+            btn.disabled = isSaving || (busyKey === asset.key);
+        });
+        const fileInput = card.querySelector('[data-file]');
+        if (fileInput) fileInput.disabled = isSaving || !activeAccount;
+    });
+
+    const altInput = document.getElementById('bs-alt');
+    if (altInput) altInput.value = state.logo_alt || 'Robopanda';
+
+    const metaBox = document.getElementById('bs-updated');
+    if (metaBox) {
+        const accountLabel = activeAccount
+            ? `Akun upload: ${activeAccount.display_name} (${activeAccount.cloud_name})`
+            : 'Akun upload: tidak ada akun Cloudinary aktif';
+        const updatedLabel = state.updated_at
+            ? `Terakhir disimpan: ${formatDate(state.updated_at)}`
+            : 'Belum pernah disimpan';
+        metaBox.textContent = `${updatedLabel} · ${accountLabel}`;
+    }
+
+    const saveBtn = document.getElementById('bs-save');
+    if (saveBtn) {
+        saveBtn.disabled = isSaving || !tableReady || !isDirty();
+        saveBtn.title = tableReady ? '' : 'Jalankan migrasi site_branding terlebih dahulu.';
+    }
+    const reloadBtn = document.getElementById('bs-reload');
+    if (reloadBtn) reloadBtn.disabled = isSaving;
+}
+
+let tableReady = false;
+
+// ==========================================
+// DATA
+// ==========================================
+function normalizeRow(row) {
+    const base = {
+        logo_url: '',
+        logo_dark_url: '',
+        favicon_url: '',
+        apple_touch_icon_url: '',
+        og_image_url: '',
+        watermark_url: '',
+        logo_alt: 'Robopanda',
+        updated_at: null,
+    };
+    const merged = { ...base, ...(row || {}) };
+    Object.keys(base).forEach(key => {
+        if (key !== 'updated_at' && merged[key] == null) merged[key] = '';
+    });
+    return merged;
+}
+
+async function loadBranding() {
+    try {
+        const { data, error } = await supabase
+            .from('site_branding')
+            .select('*')
+            .eq('id', true)
+            .maybeSingle();
+        if (error) throw error;
+
+        state = normalizeRow(data);
+        originalState = normalizeRow(data);
+        tableReady = true;
+        clearAlert();
+    } catch (error) {
+        tableReady = false;
+        state = normalizeRow(null);
+        originalState = normalizeRow(null);
+        showAlert('error',
+            'Tabel site_branding belum tersedia atau tidak dapat dibaca. Jalankan migrasi ' +
+            'migrations/2026-12-20-site-branding.sql di staging, lalu muat ulang. Detail: ' + (error?.message || error));
+    }
+}
+
+async function loadCloudinaryAccount() {
+    try {
+        const { data, error } = await supabase
+            .from('cloudinary_accounts')
+            .select('id, display_name, cloud_name')
+            .eq('is_active', true)
+            .maybeSingle();
+        if (error) throw error;
+        activeAccount = data || null;
+        if (!activeAccount) {
+            showAlert('info',
+                'Belum ada akun Cloudinary aktif. Upload dinonaktifkan, tetapi Anda masih bisa mengisi URL manual dan menyimpannya.');
+        }
+    } catch (error) {
+        activeAccount = null;
+        showAlert('info',
+            'Akun Cloudinary tidak dapat dimuat. Upload dinonaktifkan; isi URL manual bila perlu. Detail: ' +
+            (error?.message || error));
+    }
+}
+
+// ==========================================
+// UTIL
+// ==========================================
+function getPublicState() {
+    return {
+        logo_url: state.logo_url || null,
+        logo_dark_url: state.logo_dark_url || null,
+        favicon_url: state.favicon_url || null,
+        apple_touch_icon_url: state.apple_touch_icon_url || null,
+        og_image_url: state.og_image_url || null,
+        watermark_url: state.watermark_url || null,
+        logo_alt: (state.logo_alt || '').trim() || 'Robopanda',
+    };
+}
+
+function isDirty() {
+    const current = getPublicState();
+    const original = {
+        logo_url: originalState.logo_url || null,
+        logo_dark_url: originalState.logo_dark_url || null,
+        favicon_url: originalState.favicon_url || null,
+        apple_touch_icon_url: originalState.apple_touch_icon_url || null,
+        og_image_url: originalState.og_image_url || null,
+        watermark_url: originalState.watermark_url || null,
+        logo_alt: (originalState.logo_alt || '').trim() || 'Robopanda',
+    };
+    return JSON.stringify(current) !== JSON.stringify(original);
+}
+
+function showAlert(type, message) {
+    const box = document.getElementById('bs-alert');
+    if (!box) return;
+    box.className = `bs-alert ${type}`;
+    box.textContent = message;
+    box.hidden = false;
+}
+
+function clearAlert() {
+    const box = document.getElementById('bs-alert');
+    if (!box) return;
+    box.hidden = true;
+    box.textContent = '';
+}
+
+function formatDate(value) {
+    try {
+        return new Date(value).toLocaleString('id-ID', {
+            day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit',
+        });
+    } catch (error) {
+        return String(value);
+    }
+}
+
+function setBusy(key, busy) {
+    busyKey = busy ? key : null;
+    renderState();
+}
+
+// ==========================================
+// EVENTS
+// ==========================================
+function bindEvents(canvas) {
+    const grid = canvas.querySelector('#bs-grid');
+    if (!grid) return;
+
+    grid.addEventListener('click', (event) => {
+        const button = event.target.closest('button[data-action]');
+        if (!button) return;
+
+        const card = button.closest('.bs-card');
+        const key = card?.dataset.key;
+        if (!key) return;
+
+        if (button.dataset.action === 'pick') {
+            card.querySelector('[data-file]')?.click();
+        } else if (button.dataset.action === 'copy') {
+            copyUrl(card);
+        } else if (button.dataset.action === 'clear') {
+            clearAsset(key);
+        }
+    });
+
+    grid.addEventListener('change', (event) => {
+        const input = event.target.closest('input[type="file"][data-file]');
+        if (!input) return;
+
+        const card = input.closest('.bs-card');
+        const key = card?.dataset.key;
+        const file = input.files?.[0];
+        input.value = '';
+
+        if (key && file) handleFile(key, file);
+    });
+
+    grid.addEventListener('input', (event) => {
+        const input = event.target.closest('input[data-url]');
+        if (!input) return;
+
+        const key = input.closest('.bs-card')?.dataset.key;
+        if (!key) return;
+
+        state[key] = input.value.trim();
+        updatePreview(key);
+        syncSaveButton();
+    });
+
+    const altInput = document.getElementById('bs-alt');
+    if (altInput) {
+        altInput.addEventListener('input', (event) => {
+            state.logo_alt = event.target.value;
+            syncSaveButton();
+        });
+    }
+
+    document.getElementById('bs-save')?.addEventListener('click', saveBranding);
+    document.getElementById('bs-reload')?.addEventListener('click', reloadAll);
+}
+
+async function handleFile(key, file) {
+    const asset = ASSETS.find(item => item.key === key);
+    if (!asset) return;
+
+    if (!activeAccount) {
+        showAlert('error', 'Upload membutuhkan akun Cloudinary aktif. Aktifkan akun di menu Cloudinary Manager atau isi URL manual.');
+        return;
+    }
+
+    try {
+        validateFile(asset, file);
+
+        const dims = await readImageDimensions(file).catch(() => null);
+        if (dims && dims.width && dims.height) {
+            if (dims.width < asset.minW || dims.height < asset.minH) {
+                throw new Error(
+                    `Dimensi ${dims.width}×${dims.height} terlalu kecil. Minimal ${asset.minW}×${asset.minH} px untuk ${asset.label}.`
+                );
+            }
+        }
+
+        setBusy(key, true);
+        showAlert('info', `Mengunggah ${asset.label} ke Cloudinary...`);
+
+        const url = await uploadToCloudinary(asset, file);
+
+        state[key] = url;
+        setBusy(key, false);
+        updatePreview(key);
+        syncSaveButton();
+        showAlert('success', `${asset.label} berhasil diunggah. Klik "Simpan Perubahan" untuk menerapkan.`);
+    } catch (error) {
+        setBusy(key, false);
+        showAlert('error', error?.message || String(error));
+    }
+}
+
+function validateFile(asset, file) {
+    if (!file.type || !file.type.startsWith('image/')) {
+        throw new Error('File harus berupa gambar (PNG/JPG/WebP/SVG).');
+    }
+
+    const allowed = asset.accept.split(',').map(value => value.trim()).filter(Boolean);
+    if (allowed.length && !allowed.includes(file.type)) {
+        throw new Error(`Tipe file ${file.type} tidak diizinkan untuk ${asset.label}.`);
+    }
+
+    const maxBytes = asset.maxMB * 1024 * 1024;
+    if (file.size > maxBytes) {
+        throw new Error(
+            `Ukuran ${(file.size / 1024 / 1024).toFixed(2)} MB melebihi batas ${asset.maxMB} MB.`
+        );
+    }
+}
+
+function readImageDimensions(file) {
+    return new Promise((resolve, reject) => {
+        const objectUrl = URL.createObjectURL(file);
+        const image = new Image();
+        image.onload = () => {
+            const dimensions = { width: image.naturalWidth, height: image.naturalHeight };
+            URL.revokeObjectURL(objectUrl);
+            resolve(dimensions);
+        };
+        image.onerror = () => {
+            URL.revokeObjectURL(objectUrl);
+            reject(new Error('Gambar tidak dapat dibaca.'));
+        };
+        image.src = objectUrl;
+    });
+}
+
+// ==========================================
+// UPLOAD & SIMPAN
+// ==========================================
+async function uploadToCloudinary(asset, file) {
+    const { data, error } = await supabase.functions.invoke('cloudinary-sign', {
+        body: {
+            account_id: activeAccount.id,
+            action: 'get_signature',
+            params: { folder: asset.folder },
+        },
+    });
+
+    if (error) throw new Error(await functionErrorMessage(error));
+    if (!data?.signature || !data?.api_key || !data?.timestamp || !data?.cloud_name) {
+        throw new Error('Respons tanda tangan Cloudinary tidak lengkap.');
+    }
+
+    const formData = new FormData();
+    formData.append('file', file);
+    formData.append('api_key', data.api_key);
+    formData.append('timestamp', data.timestamp);
+    formData.append('signature', data.signature);
+    formData.append('folder', asset.folder);
+
+    const response = await fetch(
+        `https://api.cloudinary.com/v1_1/${data.cloud_name}/image/upload`,
+        { method: 'POST', body: formData }
+    );
+
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok || payload?.error) {
+        throw new Error(payload?.error?.message || `Upload gagal (HTTP ${response.status}).`);
+    }
+    if (!payload.secure_url) {
+        throw new Error('Cloudinary tidak mengembalikan secure_url.');
+    }
+
+    return payload.secure_url;
+}
+
+async function functionErrorMessage(error) {
+    try {
+        const body = await error?.context?.json();
+        if (body?.error) return body.error;
+    } catch (ignored) {
+        // context bukan JSON / sudah terpakai
+    }
+    return error?.message || 'Fungsi cloudinary-sign gagal.';
+}
+
+function assertValidUrl(value, label) {
+    if (!value) return;
+    try {
+        const parsed = new URL(value);
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') throw new Error('protocol');
+    } catch (error) {
+        throw new Error(`URL ${label} tidak valid (harus http/https).`);
+    }
+}
+
+async function saveBranding() {
+    if (!tableReady) {
+        showAlert('error', 'Tabel site_branding belum tersedia. Jalankan migrasi migrations/2026-12-20-site-branding.sql di staging.');
+        return;
+    }
+    if (isSaving) return;
+
+    try {
+        const payload = getPublicState();
+        ASSETS.forEach(asset => assertValidUrl(payload[asset.key], asset.label));
+
+        isSaving = true;
+        renderState();
+        showAlert('info', 'Menyimpan pengaturan branding...');
+
+        const { data, error } = await supabase
+            .from('site_branding')
+            .upsert({ id: true, ...payload, updated_by: userProfile.id }, { onConflict: 'id' })
+            .select('*')
+            .single();
+
+        if (error) throw error;
+
+        state = normalizeRow(data);
+        originalState = normalizeRow(data);
+        showAlert('success', 'Pengaturan branding berhasil disimpan.');
+    } catch (error) {
+        const code = error?.code || '';
+        const hint = (code === '42P01' || code === 'PGRST205')
+            ? ' Tabel site_branding belum ada — jalankan migrasi staging terlebih dahulu.'
+            : '';
+        showAlert('error', 'Gagal menyimpan: ' + (error?.message || String(error)) + hint);
+    } finally {
+        isSaving = false;
+        renderState();
+    }
+}
+
+
+
+
+
