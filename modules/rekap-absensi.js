@@ -126,12 +126,21 @@ function injectStyles() {
         .rigid-table th { background: #f2f2f2; font-weight: bold; text-transform: uppercase; font-family: 'Fredoka One', cursive; font-size: 0.75rem; }
         .rigid-table tr:nth-child(even) { background: #fafafa; }
         .rekap-legend { caption-side: top; text-align: left; font-size: .75rem; color: #555; padding-bottom: 6px; white-space: normal; }
+        /* [GRADING] Badge nilai huruf A-E (sikap & fokus) */
+        .grade-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 26px; height: 24px; padding: 0 6px; border-radius: 6px; border: 1px solid #ddd; font-weight: 700; font-size: .78rem; line-height: 1; }
+        .grade-a { background: #e8f5e9; color: #1b5e20; border-color: #a5d6a7; }
+        .grade-b { background: #e3f2fd; color: #0d47a1; border-color: #90caf9; }
+        .grade-c { background: #fff8e1; color: #8d6e00; border-color: #ffe082; }
+        .grade-d { background: #fff3e0; color: #b45309; border-color: #ffcc80; }
+        .grade-e { background: #ffebee; color: #b71c1c; border-color: #ef9a9a; }
+        .grade-empty { background: #f5f5f5; color: #9e9e9e; border-color: #e0e0e0; }
+        .rigid-table td .grade-badge + .grade-badge { margin-left: 2px; }
         .rigid-table .wrap-cell { white-space: normal; overflow-wrap: break-word; word-break: break-word; text-align: left; min-width: 140px; }
 
         @media print {
             .no-print { display: none !important; }
             .rekap-container { width: 100%; padding: 0; margin: 0; }
-            .rigid-table { font-size: 10pt; }
+            .rigid-table { font-size: 10pt; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
             @page { size: landscape; margin: 10mm; }
         }
     `;
@@ -266,11 +275,30 @@ function ikonAbsensi(status) {
     return map[status] ?? "-";
 }
 
-// [FIX #2] Skala lengkap mengikuti siklus input: sikap 0-5, fokus 0-3
-function ikonSikap(val) {
-    if (val === undefined || val === null) return "-";
-    const map = { 0: "❌", 1: "🤐", 2: "🙈", 3: "🙂", 4: "👀", 5: "🌀" };
-    return map[val] ?? "-";
+// [GRADING] Nilai huruf A-E agar sikap & fokus mudah dibaca.
+// Sikap 0-5 : 5=A, 4=B, 3=C, 2=D, 1=E, 0=E
+// Fokus 0-3 : 3=A, 2=B, 1=C, 0=D  (skala 4 tingkat, jadi E tidak dipakai)
+const GRADE_SIKAP = { 5: "A", 4: "B", 3: "C", 2: "D", 1: "E", 0: "E" };
+const GRADE_FOKUS = { 3: "A", 2: "B", 1: "C", 0: "D" };
+
+function gradeBadge(grade, rawVal, label) {
+    const hasValue = rawVal !== undefined && rawVal !== null && rawVal !== "";
+    const text = grade || "-";
+    const cls = grade ? `grade-${grade.toLowerCase()}` : "grade-empty";
+    const title = hasValue
+        ? `${label}: ${String(rawVal)} (${text})`
+        : `${label}: tanpa data`;
+    return `<span class="grade-badge ${cls}" title="${escapeHtml(title)}">${text}</span>`;
+}
+
+function nilaiSikap(val) {
+    const hasValue = val !== undefined && val !== null && val !== "";
+    return gradeBadge(hasValue ? GRADE_SIKAP[String(val)] : null, hasValue ? val : null, "Sikap");
+}
+
+function nilaiFokus(val) {
+    const hasValue = val !== undefined && val !== null && val !== "";
+    return gradeBadge(hasValue ? GRADE_FOKUS[String(val)] : null, hasValue ? val : null, "Fokus");
 }
 
 async function loadRekapAbsensi() {
@@ -349,7 +377,10 @@ async function loadRekapPembelajaran() {
     });
 
     const table = document.getElementById("rekapPembelajaranTable");
-    let html = `<caption class="rekap-legend">Legenda: ❌ belum dinilai · 🙈🤐🙂👀🌀 tingkat sikap · - tanpa data</caption>`;
+    let html = `<caption class="rekap-legend">
+        Nilai <b>Sikap</b>: A=5 · B=4 · C=3 · D=2 · E=1–0 &nbsp;|&nbsp;
+        Nilai <b>Fokus</b>: A=3 · B=2 · C=1 · D=0 &nbsp;|&nbsp; “-” = tanpa data
+    </caption>`;
     html += `<thead><tr><th>No</th><th style="text-align:left;">Nama</th>`;
     pSlice.forEach(p => html += `<th>${formatTanggal(p.tanggal)}</th>`);
     html += `</tr></thead><tbody>`;
@@ -358,8 +389,8 @@ async function loadRekapPembelajaran() {
         html += `<tr><td>${i+1}</td><td style="text-align:left;">${escapeHtml(s.name)}</td>`;
         pSlice.forEach(p => {
             const val = map[s.id]?.[p.id];
-            // Format: Sikap | Fokus
-            const content = val ? `${ikonSikap(val.s)} ${ikonSikap(val.f)}` : "-"; 
+            // Format: badge huruf Sikap | Fokus
+            const content = `${nilaiSikap(val?.s)} ${nilaiFokus(val?.f)}`;
             html += `<td>${content}</td>`;
         });
         html += `</tr>`;
