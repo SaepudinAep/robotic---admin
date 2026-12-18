@@ -37,7 +37,7 @@ Jalankan hanya setelah meninjau isi file dan mencocokkan keadaan database aktual
 | `2026-09-05-rpp-advanced-fields.sql` | Field lanjutan untuk format RPP. |
 | `2026-09-06-billing-sekolah-pembayaran.sql` | Status pembayaran invoice sekolah. |
 | `2026-12-19-landing-cms-menu.sql` | Registrasi menu CMS Landing Page. |
-| `2026-12-20-site-branding.sql` | Tabel single-row `site_branding` + RLS + registrasi menu **Branding & Logo**. |
+| `2026-12-18-site-branding.sql` | Tabel single-row `site_branding` + RLS + registrasi menu **Branding & Logo**. |
 
 Nama file memberi urutan historis, tetapi tidak membuktikan semuanya telah diterapkan atau diterapkan tepat satu kali. Repo belum memiliki migration ledger, tool migrasi, atau prosedur rollback terstandardisasi.
 

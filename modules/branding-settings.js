@@ -301,7 +301,7 @@ async function loadBranding() {
     try {
         const { data, error } = await supabase
             .from('site_branding')
-            .select('*')
+            .select('logo_url, logo_dark_url, favicon_url, apple_touch_icon_url, og_image_url, watermark_url, logo_alt, updated_at')
             .eq('id', true)
             .maybeSingle();
         if (error) throw error;
@@ -316,7 +316,7 @@ async function loadBranding() {
         originalState = normalizeRow(null);
         showAlert('error',
             'Tabel site_branding belum tersedia atau tidak dapat dibaca. Jalankan migrasi ' +
-            'migrations/2026-12-20-site-branding.sql di staging, lalu muat ulang. Detail: ' + (error?.message || error));
+            'migrations/2026-12-18-site-branding.sql di staging, lalu muat ulang. Detail: ' + (error?.message || error));
     }
 }
 
@@ -596,7 +596,7 @@ function assertValidUrl(value, label) {
 
 async function saveBranding() {
     if (!tableReady) {
-        showAlert('error', 'Tabel site_branding belum tersedia. Jalankan migrasi migrations/2026-12-20-site-branding.sql di staging.');
+        showAlert('error', 'Tabel site_branding belum tersedia. Jalankan migrasi migrations/2026-12-18-site-branding.sql di staging.');
         return;
     }
     if (isSaving) return;
@@ -611,11 +611,15 @@ async function saveBranding() {
 
         const { data, error } = await supabase
             .from('site_branding')
-            .upsert({ id: true, ...payload, updated_by: userProfile.id }, { onConflict: 'id' })
-            .select('*')
-            .single();
+            .update(payload)
+            .eq('id', true)
+            .select('logo_url, logo_dark_url, favicon_url, apple_touch_icon_url, og_image_url, watermark_url, logo_alt, updated_at')
+            .maybeSingle();
 
         if (error) throw error;
+        if (!data) {
+            throw new Error('Baris site_branding belum ada. Jalankan seed pada migrasi 2026-12-18-site-branding.sql.');
+        }
 
         state = normalizeRow(data);
         originalState = normalizeRow(data);

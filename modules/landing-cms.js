@@ -4,29 +4,6 @@ import { supabaseUrl, supabaseKey } from '../assets/js/config.js';
 const supabase = createClient(supabaseUrl, supabaseKey);
 
 const resources = {
-    heroSlides: {
-        label: 'Slideshow Hero',
-        table: 'landing_hero_slides',
-        titleField: 'caption',
-        sortField: 'order_index',
-        searchFields: ['alt_text', 'caption', 'image_url'],
-        published: true,
-        fields: [
-            { key: 'image_url', label: 'Foto slideshow', type: 'image', required: true },
-            { key: 'alt_text', label: 'Teks alternatif', type: 'text', required: true },
-            { key: 'caption', label: 'Caption (opsional)', type: 'text', nullable: true },
-            { key: 'order_index', label: 'Urutan', type: 'number', defaultValue: 0, min: 0 },
-            { key: 'consent_obtained', label: 'Izin publikasi foto sudah diperoleh', type: 'checkbox' },
-            { key: 'is_published', label: 'Terbitkan', type: 'checkbox' },
-        ],
-        columns: [
-            { key: 'image_url', label: 'Foto', type: 'image' },
-            { key: 'alt_text', label: 'Teks alternatif' },
-            { key: 'caption', label: 'Caption' },
-            { key: 'order_index', label: 'Urutan' },
-            { key: 'is_published', label: 'Status', type: 'published' },
-        ],
-    },
     programs: {
         label: 'Program',
         table: 'landing_programs',
@@ -47,6 +24,29 @@ const resources = {
         columns: [
             { key: 'name', label: 'Program' },
             { key: 'age_range', label: 'Usia' },
+            { key: 'order_index', label: 'Urutan' },
+            { key: 'is_published', label: 'Status', type: 'published' },
+        ],
+    },
+    heroSlides: {
+        label: 'Slideshow Hero',
+        table: 'landing_hero_slides',
+        titleField: 'caption',
+        sortField: 'order_index',
+        searchFields: ['alt_text', 'caption', 'image_url'],
+        published: true,
+        fields: [
+            { key: 'image_url', label: 'Foto slideshow', type: 'image', required: true },
+            { key: 'alt_text', label: 'Teks alternatif', type: 'text', required: true },
+            { key: 'caption', label: 'Caption (opsional)', type: 'text', nullable: true },
+            { key: 'order_index', label: 'Urutan', type: 'number', defaultValue: 0, min: 0 },
+            { key: 'consent_obtained', label: 'Izin publikasi foto sudah diperoleh', type: 'checkbox' },
+            { key: 'is_published', label: 'Terbitkan', type: 'checkbox' },
+        ],
+        columns: [
+            { key: 'image_url', label: 'Foto', type: 'image' },
+            { key: 'alt_text', label: 'Teks alternatif' },
+            { key: 'caption', label: 'Caption' },
             { key: 'order_index', label: 'Urutan' },
             { key: 'is_published', label: 'Status', type: 'published' },
         ],
@@ -391,24 +391,27 @@ function openForm(row = null) {
     document.getElementById('lcms-form-message').textContent = '';
 
     resource.fields.forEach(field => {
-        const label = document.createElement('label');
-        label.className = `lcms-field${['textarea', 'array'].includes(field.type) ? ' wide' : ''}${field.type === 'checkbox' ? ' checkbox' : ''}`;
         if (field.type === 'image') {
-            label.className = 'lcms-field wide';
+            const container = document.createElement('div');
+            container.className = 'lcms-field wide';
             const value = row?.[field.key] || '';
             const urlInput = document.createElement('input');
             urlInput.type = 'url';
             urlInput.name = field.key;
+            urlInput.id = 'lcms-image-url';
             urlInput.dataset.field = field.key;
             urlInput.required = Boolean(field.required);
             urlInput.value = value;
-            urlInput.placeholder = 'URL Cloudinary (https://res.cloudinary.com/...)';
+            urlInput.placeholder = 'https://res.cloudinary.com/...';
 
             const fileInput = document.createElement('input');
             fileInput.type = 'file';
             fileInput.accept = 'image/jpeg,image/png,image/webp';
             fileInput.disabled = !cloudinaryAccount;
             fileInput.setAttribute('aria-label', 'Pilih foto landscape untuk diunggah');
+            const urlLabel = document.createElement('label');
+            urlLabel.htmlFor = urlInput.id;
+            urlLabel.textContent = 'URL foto Cloudinary';
 
             const preview = document.createElement('img');
             preview.className = 'lcms-image-preview';
@@ -425,19 +428,22 @@ function openForm(row = null) {
                     : 'Belum ada akun Cloudinary aktif. Anda dapat memasukkan URL Cloudinary secara manual.';
 
             urlInput.addEventListener('input', () => {
-                preview.hidden = !urlInput.value.trim();
-                if (urlInput.value.trim()) preview.src = optimizedImageUrl(urlInput.value.trim(), 720);
+                const url = urlInput.value.trim();
+                preview.hidden = !isCloudinaryUrl(url);
+                if (!preview.hidden) preview.src = optimizedImageUrl(url, 720);
             });
             fileInput.addEventListener('change', () => {
                 const file = fileInput.files && fileInput.files[0];
                 if (file) uploadHeroSlideImage(file, urlInput, preview, fileInput);
             });
 
-            label.append(fieldLabel(field.label), fileInput, urlInput, preview, hint);
-            fields.appendChild(label);
+            container.append(fieldLabel(field.label), fileInput, urlLabel, urlInput, preview, hint);
+            fields.appendChild(container);
             return;
         }
 
+        const label = document.createElement('label');
+        label.className = `lcms-field${['textarea', 'array'].includes(field.type) ? ' wide' : ''}${field.type === 'checkbox' ? ' checkbox' : ''}`;
         const control = field.type === 'textarea' || field.type === 'array'
             ? document.createElement('textarea')
             : document.createElement('input');
@@ -621,12 +627,7 @@ async function saveForm(event) {
 
     const formMessage = document.getElementById('lcms-form-message');
     if (resource.table === 'landing_hero_slides') {
-        try {
-            const imageUrl = new URL(payload.image_url);
-            if (imageUrl.protocol !== 'https:' || imageUrl.hostname !== 'res.cloudinary.com') {
-                throw new Error();
-            }
-        } catch {
+        if (!isCloudinaryUrl(payload.image_url)) {
             formMessage.textContent = 'Foto harus menggunakan URL HTTPS dari Cloudinary.';
             return;
         }
@@ -706,4 +707,13 @@ function showMessage(message, type = '') {
 
 function optimizedImageUrl(url, width) {
     return String(url).replace('/upload/', `/upload/f_auto,q_auto,w_${width},c_limit/`);
+}
+
+function isCloudinaryUrl(value) {
+    try {
+        const url = new URL(value);
+        return url.protocol === 'https:' && url.hostname === 'res.cloudinary.com' && url.pathname.length > 1;
+    } catch {
+        return false;
+    }
 }
