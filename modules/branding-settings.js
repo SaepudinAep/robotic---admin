@@ -96,7 +96,8 @@ export async function init(canvas, profileFromIndex) {
     canvas.innerHTML = renderShell();
     bindEvents(canvas);
 
-    await Promise.all([loadBranding(), loadCloudinaryAccount()]);
+    await loadBranding();
+    await loadCloudinaryAccount();
     renderState();
 }
 
@@ -292,6 +293,7 @@ function normalizeRow(row) {
     Object.keys(base).forEach(key => {
         if (key !== 'updated_at' && merged[key] == null) merged[key] = '';
     });
+    merged.logo_alt = String(merged.logo_alt || '').trim() || 'Robopanda';
     return merged;
 }
 
@@ -327,15 +329,17 @@ async function loadCloudinaryAccount() {
             .maybeSingle();
         if (error) throw error;
         activeAccount = data || null;
-        if (!activeAccount) {
+        if (!activeAccount && tableReady) {
             showAlert('info',
                 'Belum ada akun Cloudinary aktif. Upload dinonaktifkan, tetapi Anda masih bisa mengisi URL manual dan menyimpannya.');
         }
     } catch (error) {
         activeAccount = null;
-        showAlert('info',
-            'Akun Cloudinary tidak dapat dimuat. Upload dinonaktifkan; isi URL manual bila perlu. Detail: ' +
-            (error?.message || error));
+        if (tableReady) {
+            showAlert('info',
+                'Akun Cloudinary tidak dapat dimuat. Upload dinonaktifkan; isi URL manual bila perlu. Detail: ' +
+                (error?.message || error));
+        }
     }
 }
 
@@ -627,6 +631,90 @@ async function saveBranding() {
         renderState();
     }
 }
+
+async function reloadAll() {
+    showAlert('info', 'Memuat ulang data...');
+    await Promise.all([loadBranding(), loadCloudinaryAccount()]);
+    renderState();
+
+    if (tableReady) {
+        showAlert('success', 'Data branding dimuat ulang.');
+    }
+}
+
+function clearAsset(key) {
+    const asset = ASSETS.find(item => item.key === key);
+    if (!asset) return;
+
+    if (!window.confirm(`Hapus ${asset.label}? Perubahan baru berlaku setelah "Simpan Perubahan".`)) return;
+
+    state[key] = '';
+    updatePreview(key);
+    syncSaveButton();
+    showAlert('info', `${asset.label} dikosongkan. Klik "Simpan Perubahan" untuk menerapkan.`);
+}
+
+async function copyUrl(card) {
+    const value = card?.querySelector('[data-url]')?.value?.trim();
+    if (!value) {
+        showAlert('info', 'URL masih kosong.');
+        return;
+    }
+
+    try {
+        await navigator.clipboard.writeText(value);
+        showAlert('success', 'URL disalin ke clipboard.');
+    } catch (error) {
+        const textarea = document.createElement('textarea');
+        textarea.value = value;
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        textarea.select();
+        try {
+            document.execCommand('copy');
+            showAlert('success', 'URL disalin ke clipboard.');
+        } catch (copyError) {
+            showAlert('error', 'Gagal menyalin URL. Salin manual dari kolom input.');
+        } finally {
+            textarea.remove();
+        }
+    }
+}
+
+function updatePreview(key) {
+    const card = document.querySelector(`.bs-card[data-key="${key}"]`);
+    if (!card) return;
+
+    const url = String(state[key] || '').trim();
+    const image = card.querySelector('[data-preview]');
+    const empty = card.querySelector('[data-empty]');
+    const meta = card.querySelector('[data-meta]');
+
+    if (image) {
+        if (url) {
+            image.src = url;
+            image.hidden = false;
+        } else {
+            image.removeAttribute('src');
+            image.hidden = true;
+        }
+    }
+    if (empty) empty.hidden = Boolean(url);
+    if (meta) {
+        meta.textContent = url
+            ? 'Perubahan belum disimpan (klik "Simpan Perubahan").'
+            : 'Belum ada file.';
+    }
+}
+
+function syncSaveButton() {
+    const saveBtn = document.getElementById('bs-save');
+    if (!saveBtn) return;
+    saveBtn.disabled = isSaving || !tableReady || !isDirty();
+    saveBtn.title = tableReady ? '' : 'Jalankan migrasi site_branding terlebih dahulu.';
+}
+
 
 
 

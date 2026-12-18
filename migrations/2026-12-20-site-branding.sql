@@ -19,11 +19,20 @@ begin
   if to_regclass('public.user_profiles') is null then
     raise exception 'Branding migration stopped: public.user_profiles tidak ditemukan';
   end if;
+
+  if to_regclass('public.site_branding') is not null then
+    raise exception 'Branding migration stopped: public.site_branding sudah ada. Periksa struktur/RLS yang ada; jangan jalankan ulang migrasi ini.';
+  end if;
+
+  if to_regclass('public.app_menus') is null
+     or to_regclass('public.menu_categories') is null then
+    raise exception 'Branding migration stopped: tabel menu (app_menus/menu_categories) tidak ditemukan';
+  end if;
 end;
 $preflight$;
 
--- 1) Tabel single-row untuk aset branding
-create table if not exists public.site_branding (
+-- 1) Tabel single-row untuk aset branding (preflight memastikan belum ada)
+create table public.site_branding (
   id                   boolean primary key default true check (id),
   logo_url             text,
   logo_dark_url        text,
@@ -91,12 +100,21 @@ create policy site_branding_admin_write
   using (public.branding_is_super_admin())
   with check (public.branding_is_super_admin());
 
--- 5) Grants minimal
+-- 5) Grants minimal (kolom publik dipisah dari kolom audit)
 revoke all on table public.site_branding from public, anon, authenticated;
-grant select on table public.site_branding to anon, authenticated;
+grant select (
+  id, logo_url, logo_dark_url, favicon_url, apple_touch_icon_url,
+  og_image_url, watermark_url, logo_alt
+) on table public.site_branding to anon;
+grant select (
+  id, logo_url, logo_dark_url, favicon_url, apple_touch_icon_url,
+  og_image_url, watermark_url, logo_alt, updated_at, updated_by
+) on table public.site_branding to authenticated;
 grant insert, update, delete on table public.site_branding to authenticated;
+grant select, insert, update, delete on table public.site_branding to service_role;
 
-revoke all on function public.branding_is_super_admin() from public;
+revoke all on function public.branding_is_super_admin()
+  from public, anon, service_role;
 grant execute on function public.branding_is_super_admin() to authenticated;
 
 -- 6) Baris awal (idempotent)
@@ -117,7 +135,7 @@ update public.app_menus as menu
 set title = 'Branding & Logo',
     category = category_row.id,
     allowed_roles = array['super_admin']::text[],
-    allowed_level_ids = array[]::text[],
+    allowed_level_ids = array[]::uuid[],
     icon_class = 'fa-solid fa-image',
     order_index = 20,
     is_active = true
@@ -133,7 +151,7 @@ select
   'branding-settings',
   category_row.id,
   array['super_admin']::text[],
-  array[]::text[],
+  array[]::uuid[],
   'fa-solid fa-image',
   20,
   true

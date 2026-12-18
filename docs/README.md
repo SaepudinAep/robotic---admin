@@ -10,6 +10,7 @@ Dokumen ini menjelaskan isi repo Admin berdasarkan source code dan berkas yang t
 | [DATABASE.md](DATABASE.md) | Domain data, snapshot skema, serta urutan dan tujuan migrasi. |
 | [SECURITY.md](SECURITY.md) | Temuan keamanan yang terlihat di kode dan batasan verifikasinya. |
 | [ROADMAP.md](ROADMAP.md) | Usulan perbaikan bertahap dan pemeriksaan sebelum rilis. |
+| [SQL-PROMPT.md](SQL-PROMPT.md) | Prompt baku untuk menulis/mereview migrasi SQL Supabase (preflight, RLS, grant, uuid[], uji staging). |
 
 ## Menjalankan secara lokal
 

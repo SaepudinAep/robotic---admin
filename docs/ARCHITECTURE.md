@@ -34,6 +34,7 @@ Filter menu dan role pada frontend mengatur pengalaman pengguna; perlindungan da
 | Monitoring sesi | `monitoring-galeri.js`, `monitoring-private.js` | Monitoring pertemuan, penggantian/pengelolaan materi dan aktivitas private. |
 | Galeri | `galeri-harian.js`, `galeri-master.js`, `galeri-group.js`, `galeri-sekolah.js`, `galeri-private.js` | Upload, pengelompokan, publikasi, dan tampilan galeri menurut konteks. |
 | Billing | `billing.js`, `billing-guru.js`, `billing-sekolah.js` | Ringkasan billing private, rekap guru, siklus/invoice sekolah. |
+| Branding & aset | `branding-settings.js` | Upload logo utama, logo alternatif, favicon, Apple touch icon, OG image, dan watermark ke Cloudinary; URL disimpan di `site_branding`. |
 | Integrasi | `cloudinary-manager.js` | Konfigurasi akun Cloudinary dan penggunaan Edge Function terkait. |
 
 `assets/js/image-cropper.js` dipakai oleh beberapa modul kurikulum. CSS shell berada di `assets/css/`; sejumlah modul menyuntikkan style sendiri.

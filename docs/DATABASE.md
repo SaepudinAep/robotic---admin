@@ -11,7 +11,7 @@
 | Organisasi, akun, dan periode | `schools`, `user_profiles`, `teachers`, `academic_years`, `semesters`, `classes`, `students`, `group_private`, `class_private`, `students_private` |
 | Master kurikulum | `levels`, `sub_levels`, `materi`, `materi_private`, `achievement_sekolah`, `achievement_private` |
 | Pertemuan dan penilaian | `pertemuan_kelas`, `pertemuan_private`, `attendance`, `attendance_private`, `achievement_kelas`, `achievement_siswa`, `achievement_target`, `achievement_pertemuan` |
-| Galeri dan aset | `gallery_contents`, `cloudinary_accounts` |
+| Galeri dan aset | `gallery_contents`, `cloudinary_accounts`, `site_branding` |
 | Navigasi dan aktivitas | `menu_categories`, `app_menus`, `activity_logs` |
 | Billing | `billing_periods`; `billing_periods_sekolah` dan `invoices_sekolah` ditambahkan melalui migrasi. |
 | Tabel dari migrasi | `materi_versions`, `assembly_guides`, `assembly_guide_steps` |
@@ -36,6 +36,8 @@ Jalankan hanya setelah meninjau isi file dan mencocokkan keadaan database aktual
 | `2026-09-05-billing-sekolah-jumlah-pertemuan.sql` | Kolom jumlah pertemuan pada periode billing sekolah. |
 | `2026-09-05-rpp-advanced-fields.sql` | Field lanjutan untuk format RPP. |
 | `2026-09-06-billing-sekolah-pembayaran.sql` | Status pembayaran invoice sekolah. |
+| `2026-12-19-landing-cms-menu.sql` | Registrasi menu CMS Landing Page. |
+| `2026-12-20-site-branding.sql` | Tabel single-row `site_branding` + RLS + registrasi menu **Branding & Logo**. |
 
 Nama file memberi urutan historis, tetapi tidak membuktikan semuanya telah diterapkan atau diterapkan tepat satu kali. Repo belum memiliki migration ledger, tool migrasi, atau prosedur rollback terstandardisasi.
 

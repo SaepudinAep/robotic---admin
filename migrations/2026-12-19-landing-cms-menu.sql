@@ -17,7 +17,7 @@ UPDATE public.app_menus AS menu
 SET title = 'CMS Landing Page',
     category = category_row.id,
     allowed_roles = ARRAY['super_admin']::text[],
-    allowed_level_ids = ARRAY[]::text[],
+    allowed_level_ids = ARRAY[]::uuid[],
     icon_class = 'fa-solid fa-laptop-code',
     order_index = 10,
     is_active = true
@@ -33,7 +33,7 @@ SELECT
     'landing-cms',
     category_row.id,
     ARRAY['super_admin']::text[],
-    ARRAY[]::text[],
+    ARRAY[]::uuid[],
     'fa-solid fa-laptop-code',
     10,
     true

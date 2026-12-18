@@ -4,6 +4,29 @@ import { supabaseUrl, supabaseKey } from '../assets/js/config.js';
 const supabase = createClient(supabaseUrl, supabaseKey);
 
 const resources = {
+    heroSlides: {
+        label: 'Slideshow Hero',
+        table: 'landing_hero_slides',
+        titleField: 'caption',
+        sortField: 'order_index',
+        searchFields: ['alt_text', 'caption', 'image_url'],
+        published: true,
+        fields: [
+            { key: 'image_url', label: 'Foto slideshow', type: 'image', required: true },
+            { key: 'alt_text', label: 'Teks alternatif', type: 'text', required: true },
+            { key: 'caption', label: 'Caption (opsional)', type: 'text', nullable: true },
+            { key: 'order_index', label: 'Urutan', type: 'number', defaultValue: 0, min: 0 },
+            { key: 'consent_obtained', label: 'Izin publikasi foto sudah diperoleh', type: 'checkbox' },
+            { key: 'is_published', label: 'Terbitkan', type: 'checkbox' },
+        ],
+        columns: [
+            { key: 'image_url', label: 'Foto', type: 'image' },
+            { key: 'alt_text', label: 'Teks alternatif' },
+            { key: 'caption', label: 'Caption' },
+            { key: 'order_index', label: 'Urutan' },
+            { key: 'is_published', label: 'Status', type: 'published' },
+        ],
+    },
     programs: {
         label: 'Program',
         table: 'landing_programs',
@@ -117,6 +140,8 @@ let activeResource = 'programs';
 let currentRows = [];
 let levels = [];
 let userProfile = null;
+let cloudinaryAccount = null;
+let cloudinaryAccountError = '';
 
 export async function init(canvas, profile = null) {
     userProfile = profile;
@@ -180,6 +205,7 @@ export async function init(canvas, profile = null) {
         levels = levelRows || [];
     }
 
+    await loadCloudinaryAccount();
     await loadRows();
 }
 
@@ -210,11 +236,30 @@ function injectStyles() {
         .lcms-field{display:flex;flex-direction:column;gap:6px;color:#334155;font-size:.9rem;font-weight:600}.lcms-field.wide{grid-column:1/-1}
         .lcms-field input:not([type=checkbox]),.lcms-field textarea,.lcms-field select{width:100%;padding:9px 10px;border:1px solid #cbd5e1;border-radius:8px;font:inherit}
         .lcms-field textarea{min-height:96px;resize:vertical}.lcms-field.checkbox{flex-direction:row;align-items:center}.lcms-field.checkbox input{width:18px;height:18px}
+        .lcms-image-preview{width:min(100%,520px);max-height:240px;aspect-ratio:16/9;object-fit:cover;border:1px solid #e2e8f0;border-radius:10px;background:#f8fafc}
+        .lcms-field-hint{margin:0;color:#64748b;font-size:.8rem;font-weight:400}
         .lcms-form-message{min-height:1.3em;margin:12px 0}.lcms-dialog-actions{justify-content:flex-end}
         .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
         @media(max-width:640px){.lcms{padding:14px}.lcms-header{align-items:flex-start;flex-direction:column}.lcms-fields{grid-template-columns:1fr}.lcms-field.wide{grid-column:auto}.lcms-toolbar{align-items:flex-start;flex-direction:column}}
     `;
     document.head.appendChild(style);
+}
+
+async function loadCloudinaryAccount() {
+    try {
+        const { data, error } = await supabase
+            .from('cloudinary_accounts')
+            .select('id, cloud_name')
+            .eq('is_active', true)
+            .maybeSingle();
+        if (error) throw error;
+        cloudinaryAccount = data || null;
+        cloudinaryAccountError = '';
+    } catch (error) {
+        cloudinaryAccount = null;
+        cloudinaryAccountError = error.message || 'Terjadi kesalahan jaringan.';
+        console.error('CMS Cloudinary account load failed:', error);
+    }
 }
 
 function renderTabs() {
@@ -302,7 +347,16 @@ function renderRows() {
                 cell.appendChild(badge);
             } else {
                 const value = row[column.key];
-                cell.textContent = Array.isArray(value) ? value.join(', ') : (value == null || value === '' ? '—' : String(value));
+                if (column.type === 'image' && value) {
+                    const image = document.createElement('img');
+                    image.className = 'lcms-image-preview';
+                    image.src = optimizedImageUrl(value, 240);
+                    image.alt = row.alt_text || '';
+                    image.loading = 'lazy';
+                    cell.appendChild(image);
+                } else {
+                    cell.textContent = Array.isArray(value) ? value.join(', ') : (value == null || value === '' ? '—' : String(value));
+                }
             }
             tr.appendChild(cell);
         });
@@ -339,6 +393,51 @@ function openForm(row = null) {
     resource.fields.forEach(field => {
         const label = document.createElement('label');
         label.className = `lcms-field${['textarea', 'array'].includes(field.type) ? ' wide' : ''}${field.type === 'checkbox' ? ' checkbox' : ''}`;
+        if (field.type === 'image') {
+            label.className = 'lcms-field wide';
+            const value = row?.[field.key] || '';
+            const urlInput = document.createElement('input');
+            urlInput.type = 'url';
+            urlInput.name = field.key;
+            urlInput.dataset.field = field.key;
+            urlInput.required = Boolean(field.required);
+            urlInput.value = value;
+            urlInput.placeholder = 'URL Cloudinary (https://res.cloudinary.com/...)';
+
+            const fileInput = document.createElement('input');
+            fileInput.type = 'file';
+            fileInput.accept = 'image/jpeg,image/png,image/webp';
+            fileInput.disabled = !cloudinaryAccount;
+            fileInput.setAttribute('aria-label', 'Pilih foto landscape untuk diunggah');
+
+            const preview = document.createElement('img');
+            preview.className = 'lcms-image-preview';
+            preview.alt = 'Pratinjau foto slideshow';
+            preview.hidden = !value;
+            if (value) preview.src = optimizedImageUrl(value, 720);
+
+            const hint = document.createElement('small');
+            hint.className = 'lcms-field-hint';
+            hint.textContent = cloudinaryAccount
+                ? 'Gunakan foto landscape minimal 1200 × 675 px, maksimal 8 MB. Upload memakai Cloudinary.'
+                : cloudinaryAccountError
+                    ? `Akun Cloudinary gagal dimuat: ${cloudinaryAccountError} Anda masih dapat memasukkan URL Cloudinary secara manual.`
+                    : 'Belum ada akun Cloudinary aktif. Anda dapat memasukkan URL Cloudinary secara manual.';
+
+            urlInput.addEventListener('input', () => {
+                preview.hidden = !urlInput.value.trim();
+                if (urlInput.value.trim()) preview.src = optimizedImageUrl(urlInput.value.trim(), 720);
+            });
+            fileInput.addEventListener('change', () => {
+                const file = fileInput.files && fileInput.files[0];
+                if (file) uploadHeroSlideImage(file, urlInput, preview, fileInput);
+            });
+
+            label.append(fieldLabel(field.label), fileInput, urlInput, preview, hint);
+            fields.appendChild(label);
+            return;
+        }
+
         const control = field.type === 'textarea' || field.type === 'array'
             ? document.createElement('textarea')
             : document.createElement('input');
@@ -400,6 +499,104 @@ function closeForm() {
     document.getElementById('lcms-dialog').close();
 }
 
+async function uploadHeroSlideImage(file, urlInput, preview, fileInput) {
+    const formMessage = document.getElementById('lcms-form-message');
+    const saveButton = document.getElementById('lcms-save');
+
+    try {
+        if (!cloudinaryAccount) throw new Error('Tidak ada akun Cloudinary aktif.');
+        validateHeroSlideImage(file);
+        const dimensions = await readImageDimensions(file);
+        if (dimensions.width < 1200 || dimensions.height < 675) {
+            throw new Error('Resolusi foto terlalu kecil. Minimal 1200 × 675 px.');
+        }
+
+        fileInput.disabled = true;
+        saveButton.disabled = true;
+        formMessage.textContent = 'Mengunggah foto ke Cloudinary...';
+        const url = await uploadToCloudinary(file);
+        urlInput.value = url;
+        preview.src = optimizedImageUrl(url, 720);
+        preview.hidden = false;
+        formMessage.textContent = 'Foto berhasil diunggah. Simpan form untuk menambahkan slide.';
+    } catch (error) {
+        console.error('CMS hero-slide upload failed:', error);
+        formMessage.textContent = `Upload gagal: ${error.message || 'Terjadi kesalahan jaringan.'}`;
+    } finally {
+        fileInput.disabled = !cloudinaryAccount;
+        saveButton.disabled = false;
+    }
+}
+
+function validateHeroSlideImage(file) {
+    const acceptedTypes = ['image/jpeg', 'image/png', 'image/webp'];
+    if (!acceptedTypes.includes(file.type)) {
+        throw new Error('Format foto harus JPG, PNG, atau WebP.');
+    }
+    if (file.size > 8 * 1024 * 1024) {
+        throw new Error('Ukuran foto maksimal 8 MB.');
+    }
+}
+
+function readImageDimensions(file) {
+    return new Promise((resolve, reject) => {
+        const objectUrl = URL.createObjectURL(file);
+        const image = new Image();
+        image.onload = () => {
+            URL.revokeObjectURL(objectUrl);
+            resolve({ width: image.naturalWidth, height: image.naturalHeight });
+        };
+        image.onerror = () => {
+            URL.revokeObjectURL(objectUrl);
+            reject(new Error('File foto tidak dapat dibaca.'));
+        };
+        image.src = objectUrl;
+    });
+}
+
+async function uploadToCloudinary(file) {
+    const folder = 'landing/hero-slides';
+    const { data, error } = await supabase.functions.invoke('cloudinary-sign', {
+        body: {
+            account_id: cloudinaryAccount.id,
+            action: 'get_signature',
+            params: { folder },
+        },
+    });
+    if (error) throw new Error(await functionErrorMessage(error));
+    if (!data?.signature || !data?.api_key || !data?.timestamp || !data?.cloud_name) {
+        throw new Error('Respons tanda tangan Cloudinary tidak lengkap.');
+    }
+
+    const formData = new FormData();
+    formData.append('file', file);
+    formData.append('api_key', data.api_key);
+    formData.append('timestamp', data.timestamp);
+    formData.append('signature', data.signature);
+    formData.append('folder', folder);
+
+    const response = await fetch(`https://api.cloudinary.com/v1_1/${data.cloud_name}/image/upload`, {
+        method: 'POST',
+        body: formData,
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok || payload?.error) {
+        throw new Error(payload?.error?.message || `Upload gagal (HTTP ${response.status}).`);
+    }
+    if (!payload.secure_url) throw new Error('Cloudinary tidak mengembalikan secure_url.');
+    return payload.secure_url;
+}
+
+async function functionErrorMessage(error) {
+    try {
+        const body = await error?.context?.json();
+        if (body?.error) return body.error;
+    } catch (ignored) {
+        // Respons fungsi bukan JSON atau sudah dibaca.
+    }
+    return error?.message || 'Fungsi cloudinary-sign gagal.';
+}
+
 async function saveForm(event) {
     event.preventDefault();
     const resource = resources[activeResource];
@@ -423,6 +620,30 @@ async function saveForm(event) {
     }
 
     const formMessage = document.getElementById('lcms-form-message');
+    if (resource.table === 'landing_hero_slides') {
+        try {
+            const imageUrl = new URL(payload.image_url);
+            if (imageUrl.protocol !== 'https:' || imageUrl.hostname !== 'res.cloudinary.com') {
+                throw new Error();
+            }
+        } catch {
+            formMessage.textContent = 'Foto harus menggunakan URL HTTPS dari Cloudinary.';
+            return;
+        }
+        if (!payload.alt_text || payload.alt_text.length > 250) {
+            formMessage.textContent = 'Teks alternatif wajib diisi (maksimal 250 karakter).';
+            return;
+        }
+        if (payload.caption && payload.caption.length > 160) {
+            formMessage.textContent = 'Caption maksimal 160 karakter.';
+            return;
+        }
+        if (payload.is_published && !payload.consent_obtained) {
+            formMessage.textContent = 'Foto harus memiliki izin publikasi sebelum diterbitkan.';
+            return;
+        }
+    }
+
     if (resource.table === 'landing_testimonials' && payload.is_published && !payload.consent_obtained) {
         formMessage.textContent = 'Testimoni harus memiliki persetujuan sebelum diterbitkan.';
         return;
@@ -481,4 +702,8 @@ function showMessage(message, type = '') {
     if (!element) return;
     element.textContent = message;
     element.className = `lcms-message${type ? ` ${type}` : ''}`;
+}
+
+function optimizedImageUrl(url, width) {
+    return String(url).replace('/upload/', `/upload/f_auto,q_auto,w_${width},c_limit/`);
 }
