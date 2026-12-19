@@ -54,40 +54,37 @@ BEGIN
   FOR v_required IN
     SELECT *
     FROM (VALUES
-      ('user_profiles', 'id',                  'uuid'),
-      ('user_profiles', 'is_active',           'bool'),
-      ('auth.users',    'id',                  'uuid'),
-      ('menu_categories', 'id',                'uuid'),
-      ('menu_categories', 'title',             'text'),
-      ('menu_categories', 'category_key',      'text'),
-      ('menu_categories', 'order_index',       'int4'),
-      ('menu_categories', 'target_app',        'text'),
-      ('menu_categories', 'is_active',         'bool'),
-      ('app_menus', 'id',                       'uuid'),
-      ('app_menus', 'title',                    'text'),
-      ('app_menus', 'route',                    'text'),
-      ('app_menus', 'category',                 'uuid'),
-      ('app_menus', 'allowed_roles',            '_text'),
-      ('app_menus', 'allowed_level_ids',        '_uuid'),
-      ('app_menus', 'icon_class',               'text'),
-      ('app_menus', 'order_index',              'int4'),
-      ('app_menus', 'is_active',                'bool')
-    ) AS required_columns(table_name, column_name, expected_udt)
+      ('public', 'user_profiles',   'id',                'uuid'),
+      ('public', 'user_profiles',   'is_active',         'bool'),
+      ('auth',   'users',           'id',                'uuid'),
+      ('public', 'menu_categories', 'id',                'uuid'),
+      ('public', 'menu_categories', 'title',             'text'),
+      ('public', 'menu_categories', 'category_key',      'text'),
+      ('public', 'menu_categories', 'order_index',       'int4'),
+      ('public', 'menu_categories', 'target_app',        'text'),
+      ('public', 'menu_categories', 'is_active',         'bool'),
+      ('public', 'app_menus',       'id',                'uuid'),
+      ('public', 'app_menus',       'title',             'text'),
+      ('public', 'app_menus',       'route',             'text'),
+      ('public', 'app_menus',       'category',          'uuid'),
+      ('public', 'app_menus',       'allowed_roles',     '_text'),
+      ('public', 'app_menus',       'allowed_level_ids', '_uuid'),
+      ('public', 'app_menus',       'icon_class',        'text'),
+      ('public', 'app_menus',       'order_index',       'int4'),
+      ('public', 'app_menus',       'is_active',         'bool')
+    ) AS required_columns(schema_name, table_name, column_name, expected_udt)
   LOOP
     IF NOT EXISTS (
       SELECT 1
       FROM information_schema.columns c
-      WHERE c.table_schema = split_part(v_required.table_name, '.', 1)
-        AND c.table_name = CASE
-          WHEN position('.' IN v_required.table_name) > 0
-            THEN split_part(v_required.table_name, '.', 2)
-          ELSE v_required.table_name
-        END
+      WHERE c.table_schema = v_required.schema_name
+        AND c.table_name = v_required.table_name
         AND c.column_name = v_required.column_name
         AND c.udt_name = v_required.expected_udt
     ) THEN
       RAISE EXCEPTION
-        'Preflight gagal: %.% tidak ditemukan atau tipenya bukan %',
+        'Preflight gagal: %.%.% tidak ditemukan atau tipenya bukan %',
+        v_required.schema_name,
         v_required.table_name,
         v_required.column_name,
         v_required.expected_udt;
@@ -399,6 +396,9 @@ COMMENT ON POLICY site_branding_admin_update ON public.site_branding IS
 REVOKE ALL ON TABLE public.site_branding
   FROM PUBLIC, anon, authenticated, service_role;
 
+GRANT ALL ON TABLE public.site_branding
+  TO service_role;
+
 GRANT SELECT (
   id,
   logo_url,
@@ -428,6 +428,7 @@ ON TABLE public.site_branding
 TO authenticated;
 
 GRANT INSERT (
+  id,
   logo_url,
   logo_dark_url,
   favicon_url,

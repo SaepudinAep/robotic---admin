@@ -83,7 +83,7 @@ const resources = {
             { key: 'author_name', label: 'Nama', type: 'text', required: true },
             { key: 'author_role', label: 'Keterangan', type: 'text', nullable: true },
             { key: 'rating', label: 'Rating (1–5)', type: 'number', min: 1, max: 5, nullable: true },
-            { key: 'avatar_url', label: 'URL avatar', type: 'url', nullable: true },
+            { key: 'avatar_url', label: 'Avatar (Upload / URL)', type: 'image', nullable: true },
             { key: 'is_minor', label: 'Penulis masih di bawah umur', type: 'checkbox' },
             { key: 'consent_obtained', label: 'Persetujuan publikasi sudah diperoleh', type: 'checkbox' },
             { key: 'order_index', label: 'Urutan', type: 'number', defaultValue: 0 },
@@ -105,7 +105,7 @@ const resources = {
         published: true,
         fields: [
             { key: 'name', label: 'Nama partner', type: 'text', required: true },
-            { key: 'logo_url', label: 'URL logo', type: 'url', nullable: true },
+            { key: 'logo_url', label: 'Logo (Upload / URL)', type: 'image', nullable: true },
             { key: 'website_url', label: 'URL website', type: 'url', nullable: true },
             { key: 'order_index', label: 'Urutan', type: 'number', defaultValue: 0 },
             { key: 'is_published', label: 'Terbitkan', type: 'checkbox' },
@@ -155,15 +155,24 @@ export async function init(canvas, profile = null) {
     canvas.innerHTML = `
         <section class="lcms">
             <header class="lcms-header">
-                <div>
-                    <h1>CMS Landing Page</h1>
-                    <p>Kelola konten website. Perubahan berstatus draft tidak tampil di landing page.</p>
+                <div class="lcms-title-wrap">
+                    <div class="lcms-title-icon" aria-hidden="true">
+                        <i class="fa-solid fa-laptop-code"></i>
+                    </div>
+                    <div>
+                        <h1>CMS Landing Page</h1>
+                        <p>Kelola konten website. Perubahan berstatus draft tidak tampil di landing page.</p>
+                    </div>
                 </div>
-                <button class="lcms-primary" id="lcms-add" type="button">Tambah konten</button>
+                <button class="lcms-primary" id="lcms-add" type="button">
+                    <i class="fa-solid fa-plus" aria-hidden="true"></i>
+                    <span>Tambah konten</span>
+                </button>
             </header>
             <nav class="lcms-tabs" id="lcms-tabs" aria-label="Jenis konten"></nav>
             <div class="lcms-toolbar">
                 <label class="lcms-search">
+                    <i class="fa-solid fa-magnifying-glass lcms-search-icon" aria-hidden="true"></i>
                     <span class="sr-only">Cari konten</span>
                     <input id="lcms-search" type="search" placeholder="Cari konten...">
                 </label>
@@ -192,6 +201,9 @@ export async function init(canvas, profile = null) {
     document.getElementById('lcms-search').addEventListener('input', renderRows);
     document.getElementById('lcms-close').addEventListener('click', closeForm);
     document.getElementById('lcms-cancel').addEventListener('click', closeForm);
+    document.getElementById('lcms-dialog').addEventListener('click', event => {
+        if (event.target === event.currentTarget) closeForm();
+    });
     document.getElementById('lcms-form').addEventListener('submit', saveForm);
 
     const { data: levelRows, error } = await supabase
@@ -216,29 +228,44 @@ function injectStyles() {
     style.textContent = `
         .lcms{max-width:1280px;margin:0 auto;padding:24px;color:#0f172a;font-family:inherit}
         .lcms-header,.lcms-toolbar,.lcms-dialog-header,.lcms-dialog-actions{display:flex;align-items:center;justify-content:space-between;gap:14px}
-        .lcms-header{margin-bottom:20px}.lcms-header h1{margin:0;font-size:1.55rem}.lcms-header p{margin:6px 0 0;color:#64748b}
-        .lcms-tabs{display:flex;gap:8px;overflow-x:auto;border-bottom:1px solid #e2e8f0;margin-bottom:16px}
-        .lcms-tab{border:0;border-bottom:3px solid transparent;background:transparent;padding:12px 16px;color:#64748b;font:inherit;font-weight:700;white-space:nowrap;cursor:pointer}
-        .lcms-tab.active{color:#2563eb;border-bottom-color:#2563eb}
-        .lcms-toolbar{margin-bottom:14px}.lcms-search{flex:1;max-width:420px}.lcms-search input{width:100%;padding:10px 12px;border:1px solid #cbd5e1;border-radius:9px;font:inherit}
+        .lcms-header{margin-bottom:20px;padding:18px 22px;background:#fff;border:1px solid #e2e8f0;border-radius:14px;box-shadow:0 1px 3px #0f172a08}
+        .lcms-title-wrap{display:flex;align-items:center;gap:14px}
+        .lcms-title-icon{width:44px;height:44px;border-radius:12px;background:#eff6ff;color:#2563eb;display:grid;place-items:center;font-size:1.15rem;flex-shrink:0}
+        .lcms-header h1{margin:0;font-size:1.35rem;letter-spacing:-.01em}.lcms-header p{margin:4px 0 0;color:#64748b;font-size:.9rem}
+        .lcms-tabs{display:flex;gap:6px;overflow-x:auto;padding:6px;background:#f1f5f9;border-radius:12px;margin-bottom:16px}
+        .lcms-tab{border:0;border-radius:8px;background:transparent;padding:9px 14px;color:#475569;font:inherit;font-size:.9rem;font-weight:600;white-space:nowrap;cursor:pointer;transition:color .15s,background-color .15s,box-shadow .15s}
+        .lcms-tab:hover{color:#0f172a;background:#ffffff80}
+        .lcms-tab.active{color:#2563eb;background:#fff;box-shadow:0 1px 3px #0f172a14}
+        .lcms-toolbar{margin-bottom:14px}.lcms-search{position:relative;flex:1;max-width:420px}
+        .lcms-search-icon{position:absolute;left:13px;top:50%;transform:translateY(-50%);color:#94a3b8;font-size:.9rem;pointer-events:none}
+        .lcms-search input{width:100%;padding:10px 12px 10px 38px;border:1px solid #cbd5e1;border-radius:10px;font:inherit;background:#fff;transition:border-color .15s,box-shadow .15s}
+        .lcms-search input:focus,.lcms-field input:not([type=checkbox]):focus,.lcms-field textarea:focus,.lcms-field select:focus{outline:none;border-color:#2563eb;box-shadow:0 0 0 3px #dbeafe}
         .lcms-message{margin:0;color:#64748b;font-size:.9rem}.lcms-message.error,.lcms-form-message{color:#b91c1c}
-        .lcms-content{overflow:auto;background:#fff;border:1px solid #e2e8f0;border-radius:12px}
-        .lcms-table{width:100%;border-collapse:collapse;min-width:680px}.lcms-table th,.lcms-table td{padding:12px 14px;text-align:left;border-bottom:1px solid #e2e8f0;vertical-align:top}
-        .lcms-table th{background:#f8fafc;color:#475569;font-size:.82rem}.lcms-table td{max-width:360px;overflow-wrap:anywhere}
-        .lcms-status{display:inline-flex;padding:4px 9px;border-radius:999px;background:#f1f5f9;color:#475569;font-size:.78rem;font-weight:700}
+        .lcms-content{overflow:auto;background:#fff;border:1px solid #e2e8f0;border-radius:12px;box-shadow:0 1px 3px #0f172a0a}
+        .lcms-table{width:100%;border-collapse:collapse;min-width:680px}.lcms-table th,.lcms-table td{padding:12px 14px;text-align:left;border-bottom:1px solid #e2e8f0;vertical-align:middle}
+        .lcms-table th{position:sticky;top:0;z-index:1;background:#f8fafc;color:#475569;font-size:.82rem;text-transform:uppercase;letter-spacing:.03em}
+        .lcms-table tbody tr:hover td{background:#f8fafc}
+        .lcms-table tbody tr:last-child td{border-bottom:0}
+        .lcms-table td{max-width:360px;overflow-wrap:anywhere}
+        .lcms-status{display:inline-flex;align-items:center;padding:4px 10px;border-radius:999px;background:#f1f5f9;color:#475569;font-size:.78rem;font-weight:700}
         .lcms-status.live{background:#dcfce7;color:#166534}.lcms-row-actions{display:flex;gap:8px}
-        .lcms-row-actions button,.lcms-secondary,.lcms-primary,.lcms-icon-button{border:1px solid #cbd5e1;border-radius:8px;padding:8px 11px;background:#fff;color:#334155;font:inherit;font-weight:600;cursor:pointer}
-        .lcms-primary{border-color:#2563eb;background:#2563eb;color:#fff}.lcms-row-actions .delete{color:#b91c1c}
-        .lcms-empty,.lcms-panel{padding:28px;color:#64748b;text-align:center}.lcms-panel{margin:24px;background:#fff;border-radius:12px}
-        .lcms-dialog{width:min(680px,calc(100vw - 28px));max-height:90vh;padding:0;border:0;border-radius:14px;box-shadow:0 24px 70px #0f172a40}
-        .lcms-dialog::backdrop{background:#0f172a80}.lcms-dialog form{padding:22px}.lcms-dialog-header{margin-bottom:18px}.lcms-dialog-header h2{margin:0;font-size:1.2rem}
-        .lcms-icon-button{padding:2px 10px;font-size:1.5rem}.lcms-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+        .lcms-row-actions button,.lcms-secondary,.lcms-primary,.lcms-icon-button{border:1px solid #cbd5e1;border-radius:8px;padding:8px 12px;background:#fff;color:#334155;font:inherit;font-weight:600;cursor:pointer;transition:background-color .15s,border-color .15s,color .15s,opacity .15s}
+        .lcms-row-actions button:hover,.lcms-secondary:hover,.lcms-icon-button:hover{background:#f8fafc;border-color:#94a3b8}
+        .lcms-primary{border-color:#2563eb;background:#2563eb;color:#fff}.lcms-primary:hover{background:#1d4ed8;border-color:#1d4ed8}
+        .lcms-primary:disabled,.lcms-secondary:disabled{opacity:.6;cursor:not-allowed}
+        .lcms-row-actions .delete{color:#b91c1c}.lcms-row-actions .delete:hover{background:#fef2f2;border-color:#fecaca}
+        .lcms-empty,.lcms-panel{padding:36px 28px;color:#64748b;text-align:center}.lcms-panel{margin:24px;background:#fff;border:1px solid #e2e8f0;border-radius:12px}
+        .lcms-dialog{width:min(680px,calc(100vw - 28px));max-height:90vh;padding:0;border:0;border-radius:14px;box-shadow:0 24px 70px #0f172a40;overflow:hidden}
+        .lcms-dialog::backdrop{background:#0f172a80;backdrop-filter:blur(2px)}
+        .lcms-dialog form{display:flex;flex-direction:column;max-height:90vh;padding:22px}
+        .lcms-dialog-header{margin-bottom:16px;padding-bottom:12px;border-bottom:1px solid #e2e8f0;flex-shrink:0}.lcms-dialog-header h2{margin:0;font-size:1.2rem}
+        .lcms-icon-button{padding:2px 10px;font-size:1.5rem;line-height:1.2}.lcms-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;overflow-y:auto;padding-right:4px}
         .lcms-field{display:flex;flex-direction:column;gap:6px;color:#334155;font-size:.9rem;font-weight:600}.lcms-field.wide{grid-column:1/-1}
-        .lcms-field input:not([type=checkbox]),.lcms-field textarea,.lcms-field select{width:100%;padding:9px 10px;border:1px solid #cbd5e1;border-radius:8px;font:inherit}
-        .lcms-field textarea{min-height:96px;resize:vertical}.lcms-field.checkbox{flex-direction:row;align-items:center}.lcms-field.checkbox input{width:18px;height:18px}
+        .lcms-field input:not([type=checkbox]),.lcms-field textarea,.lcms-field select{width:100%;padding:9px 11px;border:1px solid #cbd5e1;border-radius:8px;font:inherit;background:#fff;transition:border-color .15s,box-shadow .15s}
+        .lcms-field textarea{min-height:96px;resize:vertical}.lcms-field.checkbox{flex-direction:row;align-items:center;gap:10px;padding:6px 0;cursor:pointer}.lcms-field.checkbox input{width:18px;height:18px;accent-color:#2563eb;cursor:pointer}
         .lcms-image-preview{width:min(100%,520px);max-height:240px;aspect-ratio:16/9;object-fit:cover;border:1px solid #e2e8f0;border-radius:10px;background:#f8fafc}
         .lcms-field-hint{margin:0;color:#64748b;font-size:.8rem;font-weight:400}
-        .lcms-form-message{min-height:1.3em;margin:12px 0}.lcms-dialog-actions{justify-content:flex-end}
+        .lcms-form-message{min-height:1.3em;margin:12px 0 8px;flex-shrink:0}.lcms-dialog-actions{justify-content:flex-end;padding-top:12px;border-top:1px solid #e2e8f0;flex-shrink:0}
         .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
         @media(max-width:640px){.lcms{padding:14px}.lcms-header{align-items:flex-start;flex-direction:column}.lcms-fields{grid-template-columns:1fr}.lcms-field.wide{grid-column:auto}.lcms-toolbar{align-items:flex-start;flex-direction:column}}
     `;
@@ -513,8 +540,14 @@ async function uploadHeroSlideImage(file, urlInput, preview, fileInput) {
         if (!cloudinaryAccount) throw new Error('Tidak ada akun Cloudinary aktif.');
         validateHeroSlideImage(file);
         const dimensions = await readImageDimensions(file);
-        if (dimensions.width < 1200 || dimensions.height < 675) {
-            throw new Error('Resolusi foto terlalu kecil. Minimal 1200 × 675 px.');
+        const minDims = {
+            heroSlides: { w: 1200, h: 675 },
+            partners: { w: 100, h: 40 },
+            testimonials: { w: 80, h: 80 },
+        }[activeResource] || { w: 100, h: 100 };
+
+        if (dimensions.width < minDims.w || dimensions.height < minDims.h) {
+            throw new Error(`Resolusi gambar terlalu kecil. Minimal ${minDims.w} × ${minDims.h} px.`);
         }
 
         fileInput.disabled = true;
@@ -561,7 +594,12 @@ function readImageDimensions(file) {
 }
 
 async function uploadToCloudinary(file) {
-    const folder = 'landing/hero-slides';
+    const folderMap = {
+        heroSlides: 'landing/hero-slides',
+        partners: 'landing/partners',
+        testimonials: 'landing/testimonials',
+    };
+    const folder = folderMap[activeResource] || 'landing/general';
     const { data, error } = await supabase.functions.invoke('cloudinary-sign', {
         body: {
             account_id: cloudinaryAccount.id,
