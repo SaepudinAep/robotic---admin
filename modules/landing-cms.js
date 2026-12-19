@@ -37,6 +37,9 @@ const resources = {
         published: true,
         fields: [
             { key: 'image_url', label: 'Foto slideshow', type: 'image', required: true },
+            { key: 'crop_x', label: 'Fokus horizontal', type: 'range', defaultValue: 50, min: 0, max: 100, suffix: '%', hint: '0% kiri · 100% kanan' },
+            { key: 'crop_y', label: 'Fokus vertikal', type: 'range', defaultValue: 50, min: 0, max: 100, suffix: '%', hint: '0% atas · 100% bawah' },
+            { key: 'crop_zoom', label: 'Zoom crop', type: 'range', defaultValue: 100, min: 100, max: 250, suffix: '%', wide: true, hint: 'Perbesar foto untuk mengatur area yang terlihat.' },
             { key: 'alt_text', label: 'Teks alternatif', type: 'text', required: true },
             { key: 'caption', label: 'Caption (opsional)', type: 'text', nullable: true },
             { key: 'order_index', label: 'Urutan', type: 'number', defaultValue: 0, min: 0 },
@@ -143,6 +146,14 @@ let userProfile = null;
 let cloudinaryAccount = null;
 let cloudinaryAccountError = '';
 let heroSourceItems = [];
+let heroSourceRequestId = 0;
+
+const heroSourceLabels = {
+    schoolGallery: 'Galeri Sekolah',
+    privateGallery: 'Galeri Private',
+    roboticMaterials: 'Materi Robotic',
+    privateMaterials: 'Materi Private',
+};
 
 export async function init(canvas, profile = null) {
     userProfile = profile;
@@ -167,12 +178,14 @@ export async function init(canvas, profile = null) {
                 </div>
                 <div class="lcms-header-actions">
                     <div class="lcms-source-actions" id="lcms-source-actions" hidden>
-                        <button class="lcms-secondary" id="lcms-pick-gallery" type="button">Pilih dari Galeri</button>
-                        <button class="lcms-secondary" id="lcms-pick-materials" type="button">Pilih cover materi Robotic</button>
+                        <button class="lcms-secondary" id="lcms-pick-photos" type="button">
+                            <i class="fa-regular fa-images" aria-hidden="true"></i>
+                            <span>Pilih foto</span>
+                        </button>
                     </div>
                     <button class="lcms-primary" id="lcms-add" type="button">
                         <i class="fa-solid fa-plus" aria-hidden="true"></i>
-                        <span>Tambah konten</span>
+                        <span id="lcms-add-label">Tambah konten</span>
                     </button>
                 </div>
             </header>
@@ -210,11 +223,32 @@ export async function init(canvas, profile = null) {
                     </div>
                     <button id="lcms-source-close" class="lcms-icon-button" type="button" aria-label="Tutup">×</button>
                 </header>
+                <p class="lcms-source-privacy">
+                    <i class="fa-solid fa-shield-heart" aria-hidden="true"></i>
+                    <span>Foto Sekolah maupun Private hanya masuk sebagai draft. Pastikan izin penggunaan website tersedia sebelum menerbitkannya.</span>
+                </p>
+                <label class="lcms-source-select">
+                    <span>Sumber foto</span>
+                    <select id="lcms-source-select">
+                        <optgroup label="Sekolah">
+                            <option value="schoolGallery">Galeri Sekolah</option>
+                            <option value="roboticMaterials">Materi Robotic</option>
+                        </optgroup>
+                        <optgroup label="Private">
+                            <option value="privateGallery">Galeri Private</option>
+                            <option value="privateMaterials">Materi Private</option>
+                        </optgroup>
+                    </select>
+                </label>
                 <label class="lcms-source-search">
                     <span class="sr-only">Cari foto</span>
-                    <input id="lcms-source-search-input" type="search" placeholder="Cari foto...">
+                    <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+                    <input id="lcms-source-search-input" type="search" placeholder="Cari berdasarkan judul atau keterangan...">
                 </label>
-                <p id="lcms-source-message" class="lcms-source-message" role="status" aria-live="polite"></p>
+                <div class="lcms-source-status">
+                    <p id="lcms-source-message" class="lcms-source-message" role="status" aria-live="polite"></p>
+                    <span id="lcms-source-count" class="lcms-source-count"></span>
+                </div>
                 <div id="lcms-source-list" class="lcms-source-list"></div>
             </section>
         </dialog>
@@ -222,8 +256,10 @@ export async function init(canvas, profile = null) {
 
     renderTabs();
     document.getElementById('lcms-add').addEventListener('click', () => openForm());
-    document.getElementById('lcms-pick-gallery').addEventListener('click', () => openHeroSourcePicker('gallery'));
-    document.getElementById('lcms-pick-materials').addEventListener('click', () => openHeroSourcePicker('materials'));
+    document.getElementById('lcms-pick-photos').addEventListener('click', () => openHeroSourcePicker());
+    document.getElementById('lcms-source-select').addEventListener('change', event => {
+        loadHeroSourceItems(event.currentTarget.value);
+    });
     document.getElementById('lcms-search').addEventListener('input', renderRows);
     document.getElementById('lcms-source-search-input').addEventListener('input', renderHeroSourceItems);
     document.getElementById('lcms-close').addEventListener('click', closeForm);
@@ -265,6 +301,7 @@ function injectStyles() {
         .lcms-header h1{margin:0;font-size:1.35rem;letter-spacing:-.01em}.lcms-header p{margin:4px 0 0;color:#64748b;font-size:.9rem}
         .lcms-header-actions,.lcms-source-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
         .lcms-source-actions[hidden]{display:none}
+        .lcms-header-actions button{display:inline-flex;align-items:center;justify-content:center;gap:8px}
         .lcms-tabs{display:flex;gap:6px;overflow-x:auto;padding:6px;background:#f1f5f9;border-radius:12px;margin-bottom:16px}
         .lcms-tab{border:0;border-radius:8px;background:transparent;padding:9px 14px;color:#475569;font:inherit;font-size:.9rem;font-weight:600;white-space:nowrap;cursor:pointer;transition:color .15s,background-color .15s,box-shadow .15s}
         .lcms-tab:hover{color:#0f172a;background:#ffffff80}
@@ -289,29 +326,50 @@ function injectStyles() {
         .lcms-row-actions .delete{color:#b91c1c}.lcms-row-actions .delete:hover{background:#fef2f2;border-color:#fecaca}
         .lcms-empty,.lcms-panel{padding:36px 28px;color:#64748b;text-align:center}.lcms-panel{margin:24px;background:#fff;border:1px solid #e2e8f0;border-radius:12px}
         .lcms-dialog{width:min(680px,calc(100vw - 28px));max-height:90vh;padding:0;border:0;border-radius:14px;box-shadow:0 24px 70px #0f172a40;overflow:hidden}
+        .lcms-source-dialog{width:min(920px,calc(100vw - 28px))}
         .lcms-dialog::backdrop{background:#0f172a80;backdrop-filter:blur(2px)}
         .lcms-dialog form{display:flex;flex-direction:column;max-height:90vh;padding:22px}
-        .lcms-source-picker{display:flex;flex-direction:column;max-height:90vh;padding:22px}
+        .lcms-source-picker{display:flex;height:82vh;max-height:90vh;flex-direction:column;padding:22px}
         .lcms-dialog-header{margin-bottom:16px;padding-bottom:12px;border-bottom:1px solid #e2e8f0;flex-shrink:0}.lcms-dialog-header h2{margin:0;font-size:1.2rem}
         .lcms-source-help{margin:5px 0 0;color:#64748b;font-size:.84rem;font-weight:400;line-height:1.45}
-        .lcms-source-search input{width:100%;padding:10px 12px;border:1px solid #cbd5e1;border-radius:8px;font:inherit}
-        .lcms-source-message{min-height:1.3em;margin:10px 0;color:#64748b;font-size:.88rem}
+        .lcms-source-privacy{display:flex;align-items:flex-start;gap:9px;margin:0 0 14px;padding:11px 13px;border:1px solid #bfdbfe;border-radius:9px;background:#eff6ff;color:#1e40af;font-size:.84rem;line-height:1.45}
+        .lcms-source-privacy i{margin-top:2px;flex:0 0 auto}
+        .lcms-source-select{display:flex;align-items:center;gap:12px;margin:0 0 12px;color:#334155;font-size:.86rem;font-weight:600}
+        .lcms-source-select select{width:min(100%,360px);padding:9px 11px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;color:#0f172a;font:inherit}
+        .lcms-source-select select:focus{outline:none;border-color:#2563eb;box-shadow:0 0 0 3px #dbeafe}
+        .lcms-source-search{position:relative;display:block}
+        .lcms-source-search i{position:absolute;top:50%;left:13px;transform:translateY(-50%);color:#94a3b8;pointer-events:none}
+        .lcms-source-search input{width:100%;padding:10px 12px 10px 38px;border:1px solid #cbd5e1;border-radius:8px;font:inherit}
+        .lcms-source-search input:focus{outline:none;border-color:#2563eb;box-shadow:0 0 0 3px #dbeafe}
+        .lcms-source-status{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:34px}
+        .lcms-source-message{margin:8px 0;color:#475569;font-size:.86rem}
         .lcms-source-message.error{color:#b91c1c}
-        .lcms-source-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px;overflow:auto;min-height:100px;padding:2px}
-        .lcms-source-card{display:flex;flex-direction:column;gap:8px;padding:10px;border:1px solid #e2e8f0;border-radius:10px;background:#fff}
-        .lcms-source-card img{width:100%;aspect-ratio:16/10;object-fit:cover;border-radius:7px;background:#f1f5f9}
-        .lcms-source-card strong{font-size:.84rem;line-height:1.35}
-        .lcms-source-card small{color:#64748b;font-size:.75rem}
-        .lcms-source-card button{margin-top:auto}
+        .lcms-source-count{color:#64748b;font-size:.78rem;white-space:nowrap}
+        .lcms-source-list{display:grid;min-height:0;flex:1;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));align-content:start;gap:14px;overflow:auto;padding:2px}
+        .lcms-source-card{display:flex;min-width:0;flex-direction:column;gap:9px;padding:11px;border:1px solid #e2e8f0;border-radius:12px;background:#fff;box-shadow:0 1px 3px #0f172a0a;transition:border-color .15s,box-shadow .15s}
+        .lcms-source-card:hover{border-color:#93c5fd;box-shadow:0 5px 16px #0f172a12}
+        .lcms-source-card img{width:100%;aspect-ratio:16/10;object-fit:cover;border-radius:8px;background:#f1f5f9}
+        .lcms-source-card strong{display:-webkit-box;overflow:hidden;font-size:.86rem;line-height:1.35;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+        .lcms-source-card small{display:-webkit-box;min-height:2.4em;overflow:hidden;color:#64748b;font-size:.76rem;line-height:1.35;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+        .lcms-source-card button{justify-content:center;margin-top:auto}
+        .lcms-source-card button i{margin-right:6px}
+        .lcms-source-card .lcms-source-selected{border-color:#bbf7d0;background:#f0fdf4;color:#166534}
+        .lcms button:focus-visible,.lcms-source-picker button:focus-visible{outline:3px solid #93c5fd;outline-offset:2px}
         .lcms-icon-button{padding:2px 10px;font-size:1.5rem;line-height:1.2}.lcms-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;overflow-y:auto;padding-right:4px}
         .lcms-field{display:flex;flex-direction:column;gap:6px;color:#334155;font-size:.9rem;font-weight:600}.lcms-field.wide{grid-column:1/-1}
-        .lcms-field input:not([type=checkbox]),.lcms-field textarea,.lcms-field select{width:100%;padding:9px 11px;border:1px solid #cbd5e1;border-radius:8px;font:inherit;background:#fff;transition:border-color .15s,box-shadow .15s}
+        .lcms-field input:not([type=checkbox]),.lcms-field textarea,.lcms-field select{box-sizing:border-box;width:100%;padding:9px 11px;border:1px solid #cbd5e1;border-radius:8px;font:inherit;background:#fff;transition:border-color .15s,box-shadow .15s}
+        .lcms-field input[type=range]{padding:0;border:0;background:transparent;accent-color:#2563eb}
+        .lcms-range-output{color:#2563eb;font-size:.82rem;font-weight:700}
         .lcms-field textarea{min-height:96px;resize:vertical}.lcms-field.checkbox{flex-direction:row;align-items:center;gap:10px;padding:6px 0;cursor:pointer}.lcms-field.checkbox input{width:18px;height:18px;accent-color:#2563eb;cursor:pointer}
         .lcms-image-preview{width:min(100%,520px);max-height:240px;aspect-ratio:16/9;object-fit:cover;border:1px solid #e2e8f0;border-radius:10px;background:#f8fafc}
+        .lcms-image-preview-frame{width:min(100%,520px);max-height:240px;aspect-ratio:2.5/1;overflow:hidden;border:1px solid #e2e8f0;border-radius:10px;background:#f8fafc}
+        .lcms-image-preview-frame .lcms-image-preview{display:block;width:100%;height:100%;max-height:none;aspect-ratio:auto;border:0;border-radius:0;transition:object-position .12s,transform .12s}
         .lcms-field-hint{margin:0;color:#64748b;font-size:.8rem;font-weight:400}
         .lcms-form-message{min-height:1.3em;margin:12px 0 8px;flex-shrink:0}.lcms-dialog-actions{justify-content:flex-end;padding-top:12px;border-top:1px solid #e2e8f0;flex-shrink:0}
         .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
-        @media(max-width:640px){.lcms{padding:14px}.lcms-header{align-items:flex-start;flex-direction:column}.lcms-header-actions{width:100%}.lcms-source-actions{width:100%}.lcms-header-actions>button{flex:1}.lcms-source-actions button{flex:1}.lcms-fields{grid-template-columns:1fr}.lcms-field.wide{grid-column:auto}.lcms-toolbar{align-items:flex-start;flex-direction:column}}
+        @media(max-width:640px){.lcms{padding:14px}.lcms-header{align-items:flex-start;flex-direction:column}.lcms-header-actions{width:100%;align-items:stretch;flex-direction:column}.lcms-source-actions{width:100%;align-items:stretch;flex-direction:column}.lcms-header-actions>button,.lcms-source-actions button{width:100%}.lcms-fields{grid-template-columns:1fr}.lcms-field.wide{grid-column:auto}.lcms-toolbar{align-items:flex-start;flex-direction:column}.lcms-source-picker{height:86vh;padding:16px}.lcms-source-select{align-items:stretch;flex-direction:column;gap:6px}.lcms-source-select select{width:100%;max-width:none}.lcms-source-list{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.lcms-source-card{padding:8px}.lcms-source-card button{padding:8px 6px;font-size:.78rem}}
+        @media(max-width:640px){.lcms-image-preview-frame{aspect-ratio:1.13/1;max-height:none}}
+        @media(max-width:360px){.lcms-source-list{grid-template-columns:1fr}}
     `;
     document.head.appendChild(style);
 }
@@ -355,6 +413,8 @@ function renderTabs() {
 function updateHeroSourceActions() {
     const actions = document.getElementById('lcms-source-actions');
     if (actions) actions.hidden = activeResource !== 'heroSlides';
+    const addLabel = document.getElementById('lcms-add-label');
+    if (addLabel) addLabel.textContent = activeResource === 'heroSlides' ? 'Unggah foto baru' : 'Tambah konten';
 }
 
 async function loadRows() {
@@ -380,42 +440,64 @@ async function loadRows() {
     }
 }
 
-async function openHeroSourcePicker(sourceType) {
-    heroSourceItems = [];
+function openHeroSourcePicker(sourceType = 'schoolGallery') {
     const dialog = document.getElementById('lcms-source-dialog');
-    const title = document.getElementById('lcms-source-title');
-    const help = document.getElementById('lcms-source-help');
     const search = document.getElementById('lcms-source-search-input');
+    const count = document.getElementById('lcms-source-count');
     const list = document.getElementById('lcms-source-list');
 
-    title.textContent = sourceType === 'gallery' ? 'Pilih dari Galeri Kegiatan' : 'Pilih Cover Materi Robotic';
-    help.textContent = 'Foto pilihan akan disimpan sebagai draft. Foto belum tampil di website sampai izin penggunaan dikonfirmasi dan admin menerbitkannya.';
+    document.getElementById('lcms-source-select').value = sourceType;
+    document.getElementById('lcms-source-title').textContent = 'Pilih foto untuk slideshow';
+    document.getElementById('lcms-source-help').textContent =
+        'Pilih sumber Sekolah atau Private. Foto yang dipilih masuk ke slideshow sebagai draft.';
     search.value = '';
+    count.textContent = '';
+    list.replaceChildren();
+    dialog.showModal();
+    window.setTimeout(() => search.focus(), 0);
+
+    loadHeroSourceItems(sourceType);
+}
+
+async function loadHeroSourceItems(sourceType) {
+    const requestId = ++heroSourceRequestId;
+    const search = document.getElementById('lcms-source-search-input');
+    const count = document.getElementById('lcms-source-count');
+    const list = document.getElementById('lcms-source-list');
+    const sourceLabel = heroSourceLabels[sourceType];
+
+    heroSourceItems = [];
+    search.value = '';
+    count.textContent = '';
     list.replaceChildren();
     setHeroSourceMessage('Memuat foto...');
-    dialog.showModal();
 
     try {
         let rows;
-        if (sourceType === 'gallery') {
-            const { data, error } = await supabase
+        if (sourceType === 'schoolGallery' || sourceType === 'privateGallery') {
+            let query = supabase
                 .from('gallery_contents')
-                .select('id, file_url, caption, description, media_type, is_deleted, created_at')
+                .select('id, title, file_url, caption, description, category, media_type, is_deleted, created_at, pertemuan_id, pertemuan_private_id')
                 .eq('media_type', 'image')
                 .eq('is_deleted', false)
                 .order('created_at', { ascending: false })
                 .limit(1000);
+            query = sourceType === 'privateGallery'
+                ? query.not('pertemuan_private_id', 'is', null).is('pertemuan_id', null)
+                : query.not('pertemuan_id', 'is', null).is('pertemuan_private_id', null);
+            const { data, error } = await query;
             if (error) throw error;
+            const isPrivate = sourceType === 'privateGallery';
             rows = (data || [])
                 .filter(row => isCloudinaryUrl(row.file_url))
                 .map(row => ({
                     id: row.id,
                     url: row.file_url,
-                    title: 'Dokumentasi galeri',
-                    detail: row.description || row.caption || '',
-                    altText: 'Dokumentasi kegiatan belajar Robopanda',
+                    title: row.title || row.caption || `Dokumentasi ${isPrivate ? 'private' : 'sekolah'}`,
+                    detail: row.description || row.category || sourceLabel,
+                    altText: `Dokumentasi kegiatan ${isPrivate ? 'private' : 'sekolah'} Robopanda`,
                 }));
-        } else {
+        } else if (sourceType === 'roboticMaterials') {
             const roboticLevelIds = levels
                 .filter(level => /robotic|robotik/i.test(level.kode || ''))
                 .map(level => level.id);
@@ -440,14 +522,37 @@ async function openHeroSourcePicker(sourceType) {
                     detail: row.description || '',
                     altText: `Materi Robotic: ${row.title || 'foto project'}`,
                 }));
+        } else if (sourceType === 'privateMaterials') {
+            const { data, error } = await supabase
+                .from('materi_private')
+                .select('id, judul, deskripsi, level, image_url, created_at')
+                .not('image_url', 'is', null)
+                .order('created_at', { ascending: false })
+                .limit(1000);
+            if (error) throw error;
+            rows = (data || [])
+                .filter(row => isCloudinaryUrl(row.image_url))
+                .map(row => ({
+                    id: row.id,
+                    url: row.image_url,
+                    title: row.judul || 'Materi Private',
+                    detail: row.level || row.deskripsi || 'Materi Private',
+                    altText: `Materi Private: ${row.judul || 'foto materi'}`,
+                }));
+        } else {
+            throw new Error('Sumber foto tidak dikenal.');
         }
 
+        if (requestId !== heroSourceRequestId) return;
         heroSourceItems = rows;
-        setHeroSourceMessage(rows.length ? `${rows.length} foto tersedia. Pilih foto untuk menambahkannya sebagai draft.` : 'Belum ada foto yang dapat dipilih.');
+        setHeroSourceMessage(rows.length
+            ? `${rows.length} foto dari ${sourceLabel} tersedia. Pilih foto untuk menambahkannya sebagai draft.`
+            : `Belum ada foto dari ${sourceLabel} yang dapat dipilih.`);
         renderHeroSourceItems();
     } catch (error) {
+        if (requestId !== heroSourceRequestId) return;
         console.error('CMS hero source load failed:', error);
-        setHeroSourceMessage(`Gagal memuat foto: ${error.message || 'Terjadi kesalahan jaringan.'}`, 'error');
+        setHeroSourceMessage(`Gagal memuat ${sourceLabel || 'sumber foto'}: ${error.message || 'Terjadi kesalahan jaringan.'}`, 'error');
     }
 }
 
@@ -460,6 +565,10 @@ function renderHeroSourceItems() {
     const filtered = heroSourceItems.filter(item =>
         !query || `${item.title} ${item.detail}`.toLocaleLowerCase().includes(query)
     );
+    const count = document.getElementById('lcms-source-count');
+    count.textContent = filtered.length === heroSourceItems.length
+        ? `${filtered.length} foto`
+        : `${filtered.length} dari ${heroSourceItems.length} foto`;
 
     if (!filtered.length) {
         const empty = document.createElement('p');
@@ -486,10 +595,13 @@ function renderHeroSourceItems() {
 
         const button = document.createElement('button');
         button.type = 'button';
-        button.className = 'lcms-secondary';
         const alreadyAdded = currentRows.some(row => row.image_url === item.url);
+        button.className = alreadyAdded
+            ? 'lcms-secondary lcms-source-selected'
+            : 'lcms-secondary';
         button.textContent = alreadyAdded ? 'Sudah dipilih' : 'Tambah sebagai draft';
         button.disabled = alreadyAdded;
+        button.setAttribute('aria-label', `${alreadyAdded ? 'Sudah dipilih' : 'Tambahkan sebagai draft'}: ${item.title}`);
         button.addEventListener('click', () => addHeroSlideFromSource(item, button));
 
         card.append(image, title, detail, button);
@@ -513,6 +625,7 @@ async function addHeroSlideFromSource(item, button) {
     if (currentRows.some(row => row.image_url === item.url)) {
         button.disabled = true;
         button.textContent = 'Sudah dipilih';
+        button.classList.add('lcms-source-selected');
         setHeroSourceMessage('Foto ini sudah ada di daftar slideshow.');
         return;
     }
@@ -537,10 +650,14 @@ async function addHeroSlideFromSource(item, button) {
         if (error) throw error;
 
         button.textContent = 'Sudah dipilih';
+        button.classList.add('lcms-source-selected');
+        button.setAttribute('aria-label', `Sudah dipilih: ${item.title}`);
         setHeroSourceMessage('Foto ditambahkan sebagai draft. Pastikan izin penggunaan sebelum menerbitkannya.');
         await loadRows();
     } catch (error) {
         button.disabled = false;
+        button.textContent = 'Coba lagi';
+        button.setAttribute('aria-label', `Coba lagi menambahkan: ${item.title}`);
         setHeroSourceMessage(`Gagal menambahkan foto: ${error.message || 'Terjadi kesalahan jaringan.'}`, 'error');
     }
 }
@@ -553,6 +670,7 @@ function setHeroSourceMessage(message, type = '') {
 }
 
 function closeHeroSourcePicker() {
+    heroSourceRequestId += 1;
     document.getElementById('lcms-source-dialog').close();
 }
 
@@ -567,7 +685,11 @@ function renderRows() {
     if (!rows.length) {
         const empty = document.createElement('p');
         empty.className = 'lcms-empty';
-        empty.textContent = currentRows.length ? 'Tidak ada data yang cocok.' : 'Belum ada konten. Gunakan “Tambah konten” untuk membuat data pertama.';
+        empty.textContent = currentRows.length
+            ? 'Tidak ada data yang cocok.'
+            : activeResource === 'heroSlides'
+                ? 'Belum ada foto slideshow. Unggah foto atau pilih dari Galeri Sekolah/Private maupun Materi Robotic/Private.'
+                : 'Belum ada konten. Gunakan “Tambah konten” untuk membuat data pertama.';
         content.appendChild(empty);
         return;
     }
@@ -642,6 +764,7 @@ function openForm(row = null) {
     document.getElementById('lcms-form').dataset.rowId = row?.id || '';
     document.getElementById('lcms-dialog-title').textContent = `${row ? 'Edit' : 'Tambah'} ${resource.label}`;
     document.getElementById('lcms-form-message').textContent = '';
+    let cropPreview = null;
 
     resource.fields.forEach(field => {
         if (field.type === 'image') {
@@ -669,8 +792,18 @@ function openForm(row = null) {
             const preview = document.createElement('img');
             preview.className = 'lcms-image-preview';
             preview.alt = 'Pratinjau foto slideshow';
-            preview.hidden = !value;
             if (value) preview.src = optimizedImageUrl(value, 720);
+            let previewContainer = preview;
+            if (resource.table === 'landing_hero_slides') {
+                const previewFrame = document.createElement('div');
+                previewFrame.className = 'lcms-image-preview-frame';
+                previewFrame.hidden = !value;
+                previewFrame.appendChild(preview);
+                previewContainer = previewFrame;
+                cropPreview = preview;
+            } else {
+                preview.hidden = !value;
+            }
 
             const hint = document.createElement('small');
             hint.className = 'lcms-field-hint';
@@ -682,31 +815,35 @@ function openForm(row = null) {
 
             urlInput.addEventListener('input', () => {
                 const url = urlInput.value.trim();
-                preview.hidden = !isCloudinaryUrl(url);
-                if (!preview.hidden) preview.src = optimizedImageUrl(url, 720);
+                previewContainer.hidden = !isCloudinaryUrl(url);
+                if (!previewContainer.hidden) {
+                    preview.src = optimizedImageUrl(url, 720);
+                    if (cropPreview) updateHeroCropPreview(preview, fields);
+                }
             });
             fileInput.addEventListener('change', () => {
                 const file = fileInput.files && fileInput.files[0];
                 if (file) uploadHeroSlideImage(file, urlInput, preview, fileInput);
             });
 
-            container.append(fieldLabel(field.label), fileInput, urlLabel, urlInput, preview, hint);
+            container.append(fieldLabel(field.label), fileInput, urlLabel, urlInput, previewContainer, hint);
             fields.appendChild(container);
             return;
         }
 
         const label = document.createElement('label');
-        label.className = `lcms-field${['textarea', 'array'].includes(field.type) ? ' wide' : ''}${field.type === 'checkbox' ? ' checkbox' : ''}`;
+        label.className = `lcms-field${field.wide || ['textarea', 'array'].includes(field.type) ? ' wide' : ''}${field.type === 'checkbox' ? ' checkbox' : ''}`;
         const control = field.type === 'textarea' || field.type === 'array'
             ? document.createElement('textarea')
             : document.createElement('input');
         if (field.type === 'checkbox') control.type = 'checkbox';
-        if (['text', 'number', 'url'].includes(field.type)) control.type = field.type;
+        if (['text', 'number', 'range', 'url'].includes(field.type)) control.type = field.type;
         control.name = field.key;
         control.dataset.field = field.key;
         control.required = Boolean(field.required);
         if (field.min != null) control.min = String(field.min);
         if (field.max != null) control.max = String(field.max);
+        if (field.step != null) control.step = String(field.step);
 
         const value = row?.[field.key] ?? field.defaultValue ?? (field.type === 'checkbox' ? false : '');
         if (field.type === 'checkbox') {
@@ -739,13 +876,56 @@ function openForm(row = null) {
             }
             select.value = row?.[field.key] || '';
             label.append(fieldLabel(field.label), select);
+        } else if (field.type === 'range') {
+            const output = document.createElement('output');
+            output.className = 'lcms-range-output';
+            control.id = `lcms-${field.key}`;
+            output.htmlFor = control.id;
+            output.value = `${control.value}${field.suffix || ''}`;
+            output.textContent = output.value;
+            control.addEventListener('input', () => {
+                output.value = `${control.value}${field.suffix || ''}`;
+                output.textContent = output.value;
+                if (cropPreview) updateHeroCropPreview(cropPreview, fields);
+            });
+            label.append(fieldLabel(field.label), control, output);
+            if (field.hint) {
+                const hint = document.createElement('small');
+                hint.className = 'lcms-field-hint';
+                hint.textContent = field.hint;
+                label.appendChild(hint);
+            }
         } else {
             label.append(fieldLabel(field.label), control);
         }
         fields.appendChild(label);
     });
 
+    if (cropPreview) updateHeroCropPreview(cropPreview, fields);
     document.getElementById('lcms-dialog').showModal();
+}
+
+function updateHeroCropPreview(preview, fields) {
+    applyHeroCrop(preview, {
+        crop_x: fields.querySelector('[data-field="crop_x"]')?.value,
+        crop_y: fields.querySelector('[data-field="crop_y"]')?.value,
+        crop_zoom: fields.querySelector('[data-field="crop_zoom"]')?.value,
+    });
+}
+
+function applyHeroCrop(image, crop) {
+    const cropX = clampCropValue(crop.crop_x, 50, 0, 100);
+    const cropY = clampCropValue(crop.crop_y, 50, 0, 100);
+    const cropZoom = clampCropValue(crop.crop_zoom, 100, 100, 250);
+    image.style.objectPosition = `${cropX}% ${cropY}%`;
+    image.style.transformOrigin = `${cropX}% ${cropY}%`;
+    image.style.transform = `scale(${cropZoom / 100})`;
+}
+
+function clampCropValue(value, fallback, min, max) {
+    const number = Number(value);
+    if (value == null || !Number.isFinite(number)) return fallback;
+    return Math.min(max, Math.max(min, number));
 }
 
 function fieldLabel(text) {
@@ -783,6 +963,9 @@ async function uploadHeroSlideImage(file, urlInput, preview, fileInput) {
         urlInput.value = url;
         preview.src = optimizedImageUrl(url, 720);
         preview.hidden = false;
+        if (preview.parentElement?.classList.contains('lcms-image-preview-frame')) {
+            preview.parentElement.hidden = false;
+        }
         formMessage.textContent = 'Foto berhasil diunggah. Simpan form untuk menambahkan slide.';
     } catch (error) {
         console.error('CMS hero-slide upload failed:', error);
@@ -881,7 +1064,7 @@ async function saveForm(event) {
             payload[field.key] = control.checked;
         } else if (field.type === 'array') {
             payload[field.key] = control.value.split('\n').map(value => value.trim()).filter(Boolean);
-        } else if (field.type === 'number') {
+        } else if (field.type === 'number' || field.type === 'range') {
             payload[field.key] = control.value === '' ? null : Number(control.value);
         } else {
             const value = control.value.trim();
@@ -901,6 +1084,12 @@ async function saveForm(event) {
         }
         if (payload.caption && payload.caption.length > 160) {
             formMessage.textContent = 'Caption maksimal 160 karakter.';
+            return;
+        }
+        if (!Number.isInteger(payload.crop_x) || payload.crop_x < 0 || payload.crop_x > 100
+            || !Number.isInteger(payload.crop_y) || payload.crop_y < 0 || payload.crop_y > 100
+            || !Number.isInteger(payload.crop_zoom) || payload.crop_zoom < 100 || payload.crop_zoom > 250) {
+            formMessage.textContent = 'Pengaturan crop tidak valid. Sesuaikan fokus 0–100% dan zoom 100–250%.';
             return;
         }
         if (payload.is_published && !payload.consent_obtained) {

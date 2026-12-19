@@ -517,12 +517,15 @@ async function saveUser() {
             reqPayload.password = password;
         }
 
+        const { data: { session } } = await supabase.auth.getSession();
+        if (!session?.access_token) throw new Error('Sesi login tidak ditemukan.');
+
         const response = await fetch(EDGE_URL, {
             method: 'POST',
             headers: { 
                 'Content-Type': 'application/json', 
                 'apikey': supabaseKey, 
-                'Authorization': Bearer  
+                'Authorization': `Bearer ${session.access_token}`
             },
             body: JSON.stringify(reqPayload)
         });
