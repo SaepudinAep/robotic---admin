@@ -19,6 +19,8 @@ let sessionTargets = [];
 let studentList = [];
 let attendanceMap = {}; 
 let achievementScoreMap = {}; 
+const dirtyStudentIds = new Set();
+let billingStatusRequestId = 0;
 
 // --- STATE RIWAYAT (paginasi card in fondo) ---
 const HISTORY_PER_PAGE = 8;   // card per pagina
@@ -38,11 +40,18 @@ export async function init(canvas) {
         levelId = localStorage.getItem("activeLevelId");
         subLevelId = localStorage.getItem("activeSubLevelId");
         subLevelName = localStorage.getItem("activeSubLevelName") || "";
+        billingStatusRequestId++;
+        currentSessionId = null;
+        dirtyStudentIds.clear();
+        sessionTargets = [];
+        studentList = [];
+        attendanceMap = {};
+        achievementScoreMap = {};
         const levelKode = localStorage.getItem("activeLevelKode") || "-";
         const className = localStorage.getItem("activePrivateClassName") || "Kelas Private";
 
         if (!classId) {
-            alert("Pilih kelas terlebih dahulu!");
+            showPrivateToast("Pilih kelas private terlebih dahulu.", "error");
             if(window.dispatchModuleLoad) window.dispatchModuleLoad('absensi-private', 'Absensi Private', 'List');
             return;
         }
@@ -66,6 +75,14 @@ export async function init(canvas) {
                         </div>
                     </div>
                     <div id="session-status" class="status-badge">BARU</div>
+                </div>
+
+                <div id="billing-period-status" class="billing-period-status checking" role="status" aria-live="polite">
+                    <i class="fas fa-circle-notch fa-spin"></i>
+                    <div>
+                        <strong>Memeriksa periode pembayaran...</strong>
+                        <span>Status periode dihitung dari siklus billing group ini.</span>
+                    </div>
                 </div>
 
                 <div class="card-section shadow-soft">
@@ -174,9 +191,14 @@ export async function init(canvas) {
                 </div>
 
                 <div id="monitoringSection" style="margin-top:20px; display:none;">
-                    <h4 style="margin-bottom:15px; color:#555; display:flex; align-items:center; gap:8px;">
-                        <i class="fas fa-users-viewfinder" style="color:#2ecc71;"></i> Penilaian Siswa
-                    </h4>
+                    <div class="assessment-heading">
+                        <h4>
+                            <i class="fas fa-users-viewfinder" style="color:#2ecc71;"></i> Penilaian Siswa
+                        </h4>
+                        <div id="dirty-save-status" class="save-status clean" role="status" aria-live="polite">
+                            <i class="fas fa-circle-check"></i> Tidak ada perubahan baru
+                        </div>
+                    </div>
                     <div id="studentContainer" class="student-grid-wide"></div>
                 </div>
 
@@ -191,6 +213,7 @@ export async function init(canvas) {
                 </div>
 
             </div>
+            <div id="mp-toast-container" class="mp-toast-container"></div>
         `;
 
         await setupLogic();
@@ -253,6 +276,29 @@ function injectStyles() {
         /* Student Cards */
         .student-grid-wide { display: grid; gap: 20px; grid-template-columns: 1fr; }
         .std-card { border-radius: 16px; padding: 25px; color: white; box-shadow: 0 4px 10px rgba(0,0,0,0.1); position: relative; overflow: hidden; transition: transform 0.2s; }
+        .assessment-heading { display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:15px; }
+        .assessment-heading h4 { margin:0; color:#555; display:flex; align-items:center; gap:8px; }
+        .save-status { min-height:36px; display:flex; align-items:center; gap:7px; border-radius:20px; padding:6px 12px; font-size:0.78rem; font-weight:800; }
+        .save-status.clean { background:#dcfce7; color:#166534; border:1px solid #bbf7d0; }
+        .save-status.dirty { background:#fee2e2; color:#991b1b; border:1px solid #fecaca; animation:pulseStatus 2s infinite; }
+        @keyframes pulseStatus { 50% { box-shadow:0 0 0 5px rgba(239,68,68,0.08); } }
+        .mp-toast-container { position:fixed; bottom:20px; left:50%; transform:translateX(-50%); z-index:10000; width:90%; max-width:390px; display:flex; flex-direction:column; gap:8px; }
+        .mp-toast { background:#1e293b; color:white; border-radius:12px; padding:12px 16px; text-align:center; font-size:0.88rem; box-shadow:0 10px 30px rgba(15,23,42,0.25); animation:fadeIn 0.2s ease-out; }
+        .mp-toast.error { background:#dc2626; }
+        .mp-toast.success { background:#15803d; }
+        .billing-period-status { display:flex; align-items:flex-start; gap:12px; padding:14px 16px; margin-bottom:18px; border-radius:12px; border:1px solid #e2e8f0; background:#f8fafc; color:#334155; }
+        .billing-period-status > i { margin-top:2px; font-size:1.1rem; }
+        .billing-period-status strong, .billing-period-status span { display:block; }
+        .billing-period-status strong { font-size:.9rem; }
+        .billing-period-status span { margin-top:3px; font-size:.8rem; line-height:1.45; color:#64748b; }
+        .billing-period-status.covered { background:#f0fdf4; border-color:#bbf7d0; color:#166534; }
+        .billing-period-status.covered span { color:#15803d; }
+        .billing-period-status.partial { background:#fff7ed; border-color:#fed7aa; color:#9a3412; }
+        .billing-period-status.partial span { color:#c2410c; }
+        .billing-period-status.outside, .billing-period-status.before { background:#fef2f2; border-color:#fecaca; color:#991b1b; }
+        .billing-period-status.outside span, .billing-period-status.before span { color:#b91c1c; }
+        .billing-period-status.warning { background:#fffbeb; border-color:#fde68a; color:#92400e; }
+        .billing-period-status.warning span { color:#a16207; }
         
         .variant-0 { background: linear-gradient(135deg, #4d97ff, #2563eb); }
         .variant-1 { background: linear-gradient(135deg, #ffab19, #f59e0b); }
@@ -261,6 +307,9 @@ function injectStyles() {
 
         .std-header { display: flex; align-items: center; gap: 15px; margin-bottom: 20px; border-bottom: 1px solid rgba(255,255,255,0.3); padding-bottom: 15px; }
         .std-name { font-family: 'Fredoka One', cursive; font-size: 1.4rem; letter-spacing: 0.5px; }
+        .unrated-badge, .rated-badge { display:inline-flex; margin-top:5px; padding:3px 8px; border-radius:20px; font-size:0.62rem; font-weight:800; letter-spacing:0.4px; }
+        .unrated-badge { background:#fef3c7; color:#92400e; }
+        .rated-badge { background:rgba(255,255,255,0.22); color:white; }
         
         .std-body select { width: 100%; padding: 12px; border-radius: 10px; border: none; background: rgba(255,255,255,0.95); color: #333; font-weight: bold; font-size: 0.9rem; margin-bottom: 5px; cursor: pointer; box-shadow: 0 2px 5px rgba(0,0,0,0.1); }
         
@@ -298,7 +347,17 @@ function injectStyles() {
         .preview-box { background: #f8fafc; border: 1px dashed #cbd5e1; padding: 15px; border-radius: 10px; margin-top: 15px; min-height: 40px; }
         .target-item-row { display: flex; justify-content: space-between; align-items: center; background: white; padding: 10px; margin-bottom: 8px; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.05); font-size: 0.95rem; }
 
-        @media (max-width: 600px) { .form-grid { grid-template-columns: 1fr; } .form-group.full { grid-column: span 1; } }
+        @media (max-width: 600px) {
+            .form-grid { grid-template-columns: 1fr; }
+            .form-group.full { grid-column: span 1; }
+            .mp-header { gap:6px; }
+            .btn-icon-text { min-height:44px; }
+            .assessment-heading { align-items:flex-start; flex-direction:column; }
+            .save-status { min-height:44px; width:100%; justify-content:center; box-sizing:border-box; }
+            .std-card { padding:18px; }
+            .trophy-icon { min-width:44px; min-height:44px; display:inline-flex; align-items:center; justify-content:center; }
+            .btn-save-std { min-height:44px; }
+        }
 
         /* --- SUGGESTION MATERI (mirip absensi-harian) --- */
         .materi-suggestion-box {
@@ -372,11 +431,24 @@ async function setupLogic() {
     await loadLastSession();
 
     setupEventListeners();
+    document.getElementById('tglPertemuan').addEventListener('change', refreshBillingPeriodStatus);
+    document.getElementById('jumlahSesi').addEventListener('change', refreshBillingPeriodStatus);
+    await refreshBillingPeriodStatus();
 }
 
 function setupEventListeners() {
     // Tombol Back Konsisten
-    document.getElementById('btn-back').onclick = () => {
+    document.getElementById('btn-back').onclick = async () => {
+        if (dirtyStudentIds.size > 0) {
+            const confirmed = await showAdminConfirm({
+                icon: 'danger',
+                title: 'Keluar Sebelum Menyimpan?',
+                body: `${dirtyStudentIds.size} siswa memiliki perubahan yang belum disimpan.`,
+                confirmLabel: 'Keluar',
+                confirmClass: 'btn-modal-danger'
+            });
+            if (!confirmed) return;
+        }
         if(window.dispatchModuleLoad) window.dispatchModuleLoad('absensi-private', 'Absensi Private', 'List');
         else window.history.back();
     };
@@ -385,7 +457,20 @@ function setupEventListeners() {
     document.getElementById("head-setup").onclick = () => toggleAccordion("setup-form", "icon-setup");
     document.getElementById("head-target").onclick = () => toggleAccordion("target-container", "icon-target");
 
-    document.getElementById("btn-reset-mode").onclick = resetToNewMode;
+    document.getElementById("btn-reset-mode").onclick = async () => {
+        if (dirtyStudentIds.size > 0) {
+            const confirmed = await showAdminConfirm({
+                icon: 'danger',
+                title: 'Mulai Sesi Baru?',
+                body: `${dirtyStudentIds.size} siswa memiliki perubahan yang belum disimpan.`,
+                confirmLabel: 'Buang & Lanjutkan',
+                confirmClass: 'btn-modal-danger'
+            });
+            if (!confirmed) return;
+        }
+        resetToNewMode();
+        await refreshBillingPeriodStatus();
+    };
     document.getElementById("btnSimpanSesi").onclick = savePertemuan;
     
     // Target Logic
@@ -513,6 +598,180 @@ async function fetchStudents() {
     studentList = data || [];
 }
 
+async function refreshBillingPeriodStatus() {
+    const box = document.getElementById('billing-period-status');
+    if (!box) return;
+    const requestId = ++billingStatusRequestId;
+
+    const date = document.getElementById('tglPertemuan')?.value || '';
+    const sessionCount = Number(document.getElementById('jumlahSesi')?.value) || 1;
+    if (!date) {
+        renderBillingPeriodStatus('warning', 'Tanggal sesi belum diisi.', 'Pilih tanggal untuk memeriksa cakupan periode pembayaran.');
+        return;
+    }
+
+    box.className = 'billing-period-status checking';
+    box.innerHTML = '<i class="fas fa-circle-notch fa-spin"></i><div><strong>Memeriksa periode pembayaran...</strong><span>Mencocokkan tanggal dan jumlah sesi dengan billing group.</span></div>';
+
+    try {
+        const { data: classData, error: classError } = await supabase
+            .from('class_private')
+            .select('group_id')
+            .eq('id', classId)
+            .single();
+        if (requestId !== billingStatusRequestId) return;
+        if (classError) throw classError;
+        if (!classData?.group_id) {
+            renderBillingPeriodStatus('warning', 'Group billing belum terhubung.', 'Periode pembayaran tidak dapat dipastikan untuk kelas ini.');
+            return;
+        }
+
+        const groupId = classData.group_id;
+        const [
+            { data: classes, error: classesError },
+            { data: periods, error: periodsError }
+        ] = await Promise.all([
+            supabase.from('class_private').select('id').eq('group_id', groupId),
+            supabase.from('billing_periods')
+                .select('id, periode_label, start_date, quota_sessions')
+                .eq('group_id', groupId)
+                .order('start_date', { ascending: true })
+        ]);
+        if (requestId !== billingStatusRequestId) return;
+        if (classesError) throw classesError;
+        if (periodsError) throw periodsError;
+
+        if (!periods?.length) {
+            renderBillingPeriodStatus('warning', 'Belum ada periode pembayaran.', 'Buat deklarasi periode billing untuk group ini agar cakupan sesi dapat dipastikan.');
+            return;
+        }
+
+        const classIds = (classes || []).map(item => item.id);
+        if (!classIds.length) {
+            renderBillingPeriodStatus('warning', 'Kelas tidak ditemukan pada group billing.', 'Status periode pembayaran belum dapat dihitung.');
+            return;
+        }
+
+        const { data: sessions, error: sessionsError } = await supabase
+            .from('pertemuan_private')
+            .select('id, class_id, tanggal, jumlah_sesi')
+            .in('class_id', classIds)
+            .order('tanggal', { ascending: true });
+        if (requestId !== billingStatusRequestId) return;
+        if (sessionsError) throw sessionsError;
+
+        const targetId = currentSessionId || '__pending_session__';
+        const groupSessions = (sessions || []).map(item => ({ ...item }));
+        const existing = groupSessions.find(item => item.id === currentSessionId);
+        const targetSession = {
+            id: targetId,
+            class_id: classId,
+            tanggal: date,
+            jumlah_sesi: sessionCount
+        };
+        if (existing) Object.assign(existing, targetSession);
+        else groupSessions.push(targetSession);
+
+        const allocation = allocateBillingSession(groupSessions, periods, targetId);
+        if (allocation.beforeFirstPeriod) {
+            renderBillingPeriodStatus('before', 'Pertemuan sebelum periode pembayaran.', `Tanggal sesi ${formatBillingDate(date)} lebih awal dari periode pertama (${formatBillingDate(periods[0].start_date)}).`);
+            return;
+        }
+        if (!allocation.coveredUnits) {
+            renderBillingPeriodStatus('outside', 'Di luar periode pembayaran.', 'Kuota seluruh periode yang sudah dideklarasikan telah terpakai. Perlu deklarasi periode berikutnya.');
+            return;
+        }
+
+        const segments = allocation.segments.map(segment => {
+            const index = periods.findIndex(period => period.id === segment.periodId);
+            const period = periods[index];
+            const label = period.periode_label || `Siklus ${index + 1}`;
+            const quota = Number(period.quota_sessions) || 4;
+            return `${label} mulai ${formatBillingDate(period.start_date)}: ${segment.units} dari ${sessionCount} sesi (kuota ${segment.used}/${quota})`;
+        });
+        if (allocation.uncoveredUnits > 0) {
+            renderBillingPeriodStatus(
+                allocation.coveredUnits < sessionCount ? 'partial' : 'covered',
+                'Sebagian pertemuan melewati kuota pembayaran.',
+                `${segments.join(' · ')}. Sisa ${allocation.uncoveredUnits} sesi belum tercakup; deklarasikan periode berikutnya.`
+            );
+            return;
+        }
+
+        renderBillingPeriodStatus(
+            'covered',
+            'Pertemuan masih dalam periode pembayaran.',
+            `${segments.join(' · ')}${allocation.segments.length > 1 ? ' (pertemuan terbagi ke beberapa periode).' : '.'}`
+        );
+    } catch (error) {
+        if (requestId !== billingStatusRequestId) return;
+        console.error('Gagal memeriksa periode billing private:', error);
+        renderBillingPeriodStatus('warning', 'Status periode pembayaran gagal dimuat.', error.message || 'Periksa koneksi lalu coba lagi.');
+    }
+}
+
+// Keep billing.js semantics: the first start date gates the initial cycle;
+// later cycles consume group sessions chronologically by their declared quotas.
+function allocateBillingSession(sessions, periods, targetId) {
+    const orderedPeriods = [...periods].sort((a, b) => a.start_date.localeCompare(b.start_date));
+    const orderedSessions = sessions
+        .map((session, index) => ({ ...session, _order: index }))
+        .sort((a, b) => a.tanggal.localeCompare(b.tanggal) || a._order - b._order);
+    const firstStart = orderedPeriods[0].start_date;
+    const target = orderedSessions.find(session => session.id === targetId);
+    if (!target || target.tanggal < firstStart) return { beforeFirstPeriod: true, coveredUnits: 0, uncoveredUnits: 0, segments: [] };
+
+    const pending = orderedSessions.filter(session => session.tanggal >= firstStart);
+    let periodIndex = 0;
+    let used = 0;
+    let coveredUnits = 0;
+    let uncoveredUnits = 0;
+    const segments = [];
+
+    for (const session of pending) {
+        let remaining = Math.max(1, Number(session.jumlah_sesi) || 1);
+        while (remaining > 0 && periodIndex < orderedPeriods.length) {
+            const quota = Math.max(1, Number(orderedPeriods[periodIndex].quota_sessions) || 4);
+            const take = Math.min(remaining, quota - used);
+            if (session.id === targetId && take > 0) {
+                coveredUnits += take;
+                const current = segments.find(segment => segment.periodId === orderedPeriods[periodIndex].id);
+                if (current) current.units += take;
+                else segments.push({ periodId: orderedPeriods[periodIndex].id, units: take, used: used + take });
+            }
+            remaining -= take;
+            used += take;
+            if (used >= quota) {
+                periodIndex++;
+                used = 0;
+            }
+        }
+        if (session.id === targetId) uncoveredUnits = remaining;
+    }
+
+    return { beforeFirstPeriod: false, coveredUnits, uncoveredUnits, segments };
+}
+
+function renderBillingPeriodStatus(state, title, detail) {
+    const box = document.getElementById('billing-period-status');
+    if (!box) return;
+    const icon = state === 'covered'
+        ? 'fa-circle-check'
+        : state === 'partial'
+            ? 'fa-circle-exclamation'
+            : state === 'outside' || state === 'before'
+                ? 'fa-triangle-exclamation'
+                : 'fa-circle-info';
+    const previewNote = currentSessionId ? '' : ' Perhitungan ini masih pratinjau; sesi belum disimpan.';
+    box.className = `billing-period-status ${state}`;
+    box.innerHTML = `<i class="fas ${icon}"></i><div><strong>${escapeHtml(title)}</strong><span>${escapeHtml(detail + previewNote)}</span></div>`;
+}
+
+function formatBillingDate(value) {
+    if (!value) return '—';
+    return new Date(`${value}T00:00:00`).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
 async function loadLastSession() {
     const { data } = await supabase.from('pertemuan_private')
         .select(`id, tanggal, teacher_id, materi_private (id, judul)`)
@@ -611,7 +870,7 @@ async function savePertemuan() {
     const subSelVal = document.getElementById('pilihSubLevel')?.value;
     if (subSelVal !== undefined) subLevelId = subSelVal || null;
 
-    if (!tgl || !materiText) return alert("⚠️ Isi Tanggal & Materi!");
+    if (!tgl || !materiText) return showPrivateToast("Isi tanggal dan materi terlebih dahulu.", "error");
 
     const btn = document.getElementById('btnSimpanSesi');
     btn.innerHTML = "<i class='fas fa-spinner fa-spin'></i> Menyimpan..."; 
@@ -673,8 +932,10 @@ async function savePertemuan() {
         }
         
         loadHistory();
+        await refreshBillingPeriodStatus();
+        showPrivateToast("Sesi berhasil disimpan.", "success");
 
-    } catch (e) { alert("Error: " + e.message); } 
+    } catch (e) { showPrivateToast("Gagal menyimpan sesi: " + e.message, "error"); }
     finally { 
         btn.innerHTML = '<i class="fas fa-check"></i> SESI AKTIF'; 
         btn.disabled = false; 
@@ -683,8 +944,8 @@ async function savePertemuan() {
 
 // --- SAVE TARGETS ---
 async function saveTargetAch() {
-    if (!currentSessionId) return alert("⚠️ Simpan Sesi dulu!");
-    if (sessionTargets.length === 0) return alert("⚠️ List Target kosong!");
+    if (!currentSessionId) return showPrivateToast("Simpan sesi terlebih dahulu.", "error");
+    if (sessionTargets.length === 0) return showPrivateToast("Tambahkan minimal satu target.", "error");
 
     const btn = document.getElementById('btnSimpanTarget');
     btn.innerHTML = "<i class='fas fa-spinner fa-spin'></i> Menyimpan..."; 
@@ -737,8 +998,9 @@ async function saveTargetAch() {
         renderTargetListUI();
         renderStudentCards(); // Render kartu penilaian
         document.getElementById('monitoringSection').style.display = 'block';
+        showPrivateToast("Target berhasil disimpan.", "success");
 
-    } catch (e) { alert("Error Target: " + e.message); } 
+    } catch (e) { showPrivateToast("Gagal menyimpan target: " + e.message, "error"); }
     finally { 
         btn.innerHTML = '<i class="fas fa-save"></i> SIMPAN TARGET KE DATABASE'; 
         btn.disabled = false; 
@@ -747,7 +1009,7 @@ async function saveTargetAch() {
 
 // --- SAVE INDIVIDUAL ---
 window.saveMonitoringIndividual = async (studentId) => {
-    if (!currentSessionId) return alert("⚠️ Sesi belum aktif!");
+    if (!currentSessionId) return showPrivateToast("Sesi belum aktif. Simpan sesi terlebih dahulu.", "error");
     
     // Auto-save target jika ada yang belum tersimpan
     const unsaved = sessionTargets.some(t => !t.id);
@@ -766,10 +1028,17 @@ window.saveMonitoringIndividual = async (studentId) => {
         const { data: exist } = await supabase.from('attendance_private').select('id')
             .eq('pertemuan_id', currentSessionId).eq('student_id', studentId).maybeSingle();
         
-        const payload = { pertemuan_id: currentSessionId, student_id: studentId, sikap: parseInt(sikap), fokus: parseInt(fokus), catatan: cat };
+        const payload = {
+            pertemuan_id: currentSessionId,
+            student_id: studentId,
+            sikap: sikap === '' ? null : parseInt(sikap),
+            fokus: fokus === '' ? null : parseInt(fokus),
+            catatan: cat
+        };
         
         if (exist) await supabase.from('attendance_private').update(payload).eq('id', exist.id);
         else await supabase.from('attendance_private').insert(payload);
+        attendanceMap[studentId] = payload;
 
         // Upsert Scores (Achievement)
         const container = document.getElementById(`starsContainer-${studentId}`);
@@ -793,12 +1062,16 @@ window.saveMonitoringIndividual = async (studentId) => {
         }
         
         // Reset Button Style (Clean State)
+        dirtyStudentIds.delete(studentId);
+        updateDirtyStatus();
         btn.classList.remove('unsaved');
         btn.innerHTML = '<i class="fas fa-check"></i> TERSIMPAN';
+        renderStudentCards();
+        showPrivateToast("Nilai siswa berhasil disimpan.", "success");
         setTimeout(() => btn.innerHTML = '<i class="fas fa-save"></i> SIMPAN NILAI', 2000);
 
     } catch (e) { 
-        alert("Error: " + e.message); 
+        showPrivateToast("Gagal menyimpan nilai: " + e.message, "error");
         btn.innerHTML = oriText;
     }
 };
@@ -811,11 +1084,14 @@ function renderStudentCards() {
     const container = document.getElementById('studentContainer');
     container.innerHTML = "";
     if (studentList.length === 0) return container.innerHTML = "<div style='text-align:center; padding:20px; color:#999;'>Belum ada siswa di kelas ini.</div>";
+    updateDirtyStatus();
 
     studentList.forEach((s, index) => {
         const savedData = attendanceMap[s.id] || {}; 
-        const sikapVal = savedData.sikap ? String(savedData.sikap) : "3";
-        const fokusVal = savedData.fokus ? String(savedData.fokus) : "2";
+        const sikapVal = savedData.sikap != null ? String(savedData.sikap) : "";
+        const fokusVal = savedData.fokus != null ? String(savedData.fokus) : "";
+        const isUnrated = savedData.sikap == null || savedData.fokus == null;
+        const studentName = escapeHtml(s.name || "Tanpa Nama");
         const variantClass = `variant-${index % 4}`;
 
         // BUILD TROPHY HTML DIRECTLY WITH CORRECT CLASS (No setTimeout needed)
@@ -850,7 +1126,10 @@ function renderStudentCards() {
             <div class="std-card ${variantClass}">
                 <div class="std-header">
                     <i class="fas fa-user-astronaut" style="font-size:1.8rem;"></i>
-                    <div class="std-name">${s.name}</div>
+                    <div>
+                        <div class="std-name">${studentName}</div>
+                        ${isUnrated ? '<span class="unrated-badge">BELUM DINILAI</span>' : '<span class="rated-badge">SUDAH DINILAI</span>'}
+                    </div>
                 </div>
                 
                 <div class="std-body">
@@ -858,6 +1137,7 @@ function renderStudentCards() {
                         <div style="flex:1;">
                             <label style="font-size:0.75rem; opacity:0.9; color:white; display:block; margin-bottom:3px;">SIKAP</label>
                             <select id="sikap_${s.id}" onchange="window.markDirty('${s.id}')">
+                                <option value="" ${sikapVal === "" ? "selected" : ""}>Belum dinilai</option>
                                 <option value="5" ${sikapVal==="5"?"selected":""}>🤩 (5) Sangat Baik</option>
                                 <option value="4" ${sikapVal==="4"?"selected":""}>👍 (4) Baik</option>
                                 <option value="3" ${sikapVal==="3"?"selected":""}>🙂 (3) Cukup</option>
@@ -868,6 +1148,7 @@ function renderStudentCards() {
                         <div style="flex:1;">
                             <label style="font-size:0.75rem; opacity:0.9; color:white; display:block; margin-bottom:3px;">FOKUS</label>
                             <select id="fokus_${s.id}" onchange="window.markDirty('${s.id}')">
+                                <option value="" ${fokusVal === "" ? "selected" : ""}>Belum dinilai</option>
                                 <option value="3" ${fokusVal==="3"?"selected":""}>🔥 (3) Penuh</option>
                                 <option value="2" ${fokusVal==="2"?"selected":""}>🙂 (2) Biasa</option>
                                 <option value="1" ${fokusVal==="1"?"selected":""}>😵 (1) Tidak Fokus</option>
@@ -909,21 +1190,45 @@ window.toggleTrophy = (el, studentId) => {
 };
 
 window.markDirty = (studentId) => {
+    dirtyStudentIds.add(studentId);
     const btn = document.getElementById(`btn-save-${studentId}`);
     if(btn) {
         btn.classList.add('unsaved');
         btn.innerHTML = '<i class="fas fa-exclamation-circle"></i> BELUM DISIMPAN';
     }
+    updateDirtyStatus();
 };
+
+function updateDirtyStatus() {
+    const status = document.getElementById('dirty-save-status');
+    if (!status) return;
+    if (dirtyStudentIds.size > 0) {
+        status.className = 'save-status dirty';
+        status.innerHTML = `<i class="fas fa-circle-exclamation"></i> ${dirtyStudentIds.size} siswa belum disimpan`;
+    } else {
+        status.className = 'save-status clean';
+        status.innerHTML = '<i class="fas fa-circle-check"></i> Tidak ada perubahan baru';
+    }
+}
 
 // ==========================================
 // 6. HELPER & UTILS
 // ==========================================
 
 async function loadSessionForEdit(sessionId) {
-    if(currentSessionId && currentSessionId !== sessionId && !confirm("Pindah ke sesi ini? Input saat ini akan hilang.")) return;
+    if (dirtyStudentIds.size > 0 && currentSessionId && currentSessionId !== sessionId) {
+        const confirmed = await showAdminConfirm({
+            icon: 'danger',
+            title: 'Ada Nilai Belum Disimpan',
+            body: `${dirtyStudentIds.size} siswa memiliki perubahan yang belum disimpan. Pindah sesi akan membuang perubahan tersebut.`,
+            confirmLabel: 'Pindah Sesi',
+            confirmClass: 'btn-modal-danger'
+        });
+        if (!confirmed) return;
+    }
     
     currentSessionId = sessionId;
+    dirtyStudentIds.clear();
     sessionTargets = [];
     attendanceMap = {};
     achievementScoreMap = {};
@@ -975,6 +1280,7 @@ async function loadSessionForEdit(sessionId) {
         renderTargetListUI();
         renderStudentCards();
         document.getElementById('monitoringSection').style.display = 'block';
+        await refreshBillingPeriodStatus();
         
         window.scrollTo({top:0, behavior:'smooth'});
 
@@ -984,6 +1290,7 @@ window.loadSessionForEdit = loadSessionForEdit;
 
 function resetToNewMode() {
     currentSessionId = null;
+    dirtyStudentIds.clear();
     sessionTargets = [];
     attendanceMap = {};
     achievementScoreMap = {};
@@ -1165,9 +1472,9 @@ async function confirmHapusSesi() {
         // Reset ke mode baru
         resetToNewMode();
         await loadHistory();
-        alert('✅ Sesi berhasil dihapus.');
+        showPrivateToast("Sesi berhasil dihapus.", "success");
     } catch (err) {
-        alert('❌ Gagal menghapus: ' + err.message);
+        showPrivateToast("Gagal menghapus sesi: " + err.message, "error");
     } finally {
         btn.innerHTML = '<i class="fas fa-trash-can"></i> Hapus Sesi';
         btn.disabled = false;
@@ -1187,7 +1494,7 @@ async function openMergeModal() {
     // Ambil materi_id yang sedang aktif pada sesi ini
     const { data: sesiData } = await supabase.from('pertemuan_private')
         .select('materi_id').eq('id', currentSessionId).single();
-    if (!sesiData?.materi_id) return alert('Materi sesi ini belum tersimpan.');
+    if (!sesiData?.materi_id) return showPrivateToast("Materi sesi ini belum tersimpan.", "error");
 
     const materiLamaId = sesiData.materi_id;
 
@@ -1305,9 +1612,9 @@ async function openMergeModal() {
             await loadHistory();
             // Reload sesi agar UI sinkron
             await window.loadSessionForEdit(currentSessionId);
-            alert(`✅ Berhasil! ${jumlahPakai || 1} pertemuan diperbarui ke materi "${targetMateriJudul}".`);
+            showPrivateToast(`Berhasil! ${jumlahPakai || 1} pertemuan diperbarui.`, "success");
         } catch (err) {
-            alert('❌ Gagal merge: ' + err.message);
+            showPrivateToast("Gagal merge materi: " + err.message, "error");
             confirmBtn.innerHTML = '<i class="fas fa-code-merge"></i> Merge Sekarang';
             confirmBtn.disabled = false;
         }
@@ -1321,6 +1628,21 @@ async function openMergeModal() {
  * Helper: tampilkan modal konfirmasi admin yang bisa dikustomisasi.
  * Returns Promise<boolean>
  */
+function showPrivateToast(message, type = "success") {
+    let container = document.getElementById("mp-toast-container");
+    if (!container) {
+        container = document.createElement("div");
+        container.id = "mp-toast-container";
+        container.className = "mp-toast-container";
+        document.body.appendChild(container);
+    }
+    const toast = document.createElement("div");
+    toast.className = `mp-toast ${type === "error" ? "error" : "success"}`;
+    toast.textContent = message;
+    container.appendChild(toast);
+    setTimeout(() => toast.remove(), 3200);
+}
+
 function showAdminConfirm({ icon, title, body, confirmLabel, confirmClass }) {
     return new Promise((resolve) => {
         const ov = document.createElement('div');
@@ -1416,7 +1738,7 @@ function addAchievementToTarget() {
         sub = document.getElementById('subAchManual').value.trim();
     }
     
-    if(!main || !sub) return alert("Lengkapi Target!");
+    if(!main || !sub) return showPrivateToast("Lengkapi topik utama dan detail target.", "error");
     
     sessionTargets.push({ main, sub, id: null });
     renderTargetListUI();
@@ -1441,8 +1763,15 @@ function renderTargetListUI() {
     `).join('');
 }
 
-window.removeTarget = (i) => {
-    if(confirm("Hapus target?")) {
+window.removeTarget = async (i) => {
+    const confirmed = await showAdminConfirm({
+        icon: 'danger',
+        title: 'Hapus Target?',
+        body: 'Target ini akan dihapus dari sesi saat ini.',
+        confirmLabel: 'Hapus Target',
+        confirmClass: 'btn-modal-danger'
+    });
+    if (confirmed) {
         sessionTargets.splice(i, 1);
         renderTargetListUI();
     }

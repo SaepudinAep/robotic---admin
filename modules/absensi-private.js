@@ -59,20 +59,33 @@ export async function init(canvas) {
 
         // 4. Delegation: klik kartu kelas (aman — tidak pakai inline onclick)
     document.getElementById('private-grid').addEventListener('click', async (e) => {
-        const chevron = e.target.closest('.card-chevron');
         const card = e.target.closest('[data-cid]');
+        if (!card) return;
 
-        // Klik chevron → toggle student preview (jangan navigasi)
-        if (chevron) {
+        const previewButton = e.target.closest('[data-action="preview"]');
+        if (previewButton) {
             e.stopPropagation();
-            const parentCard = chevron.closest('[data-cid]');
-            if (parentCard) toggleStudentPreview(parentCard.dataset.cid, chevron);
+            toggleStudentPreview(card.dataset.cid, card);
             return;
         }
 
-        // Klik card body (bukan chevron & bukan daftar siswa preview) → navigate ke monitoring
-        if (card && card.dataset.cid && !e.target.closest('.card-chevron') && !e.target.closest('.student-preview')) {
+        const openButton = e.target.closest('[data-action="open"]');
+        if (openButton || (e.target.closest('.card-main') && !e.target.closest('.student-preview'))) {
             window.dispatchPrivateMonitoring(
+                card.dataset.cid,
+                card.dataset.cname,
+                card.dataset.lid,
+                card.dataset.lkode,
+                card.dataset.subid,
+                card.dataset.subname
+            );
+        }
+    });
+    document.getElementById('private-grid').addEventListener('keydown', (e) => {
+        if ((e.key === 'Enter' || e.key === ' ') && e.target.closest('.card-main')) {
+            e.preventDefault();
+            const card = e.target.closest('[data-cid]');
+            if (card) window.dispatchPrivateMonitoring(
                 card.dataset.cid,
                 card.dataset.cname,
                 card.dataset.lid,
@@ -108,21 +121,19 @@ function injectStyles() {
         .btn-outline:hover { background: #f0f0f0; color: #333; border-color:#bbb; }
 
         /* Grid System */
-        .card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 20px; }
+        .card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 20px; }
 
         /* Colorful Card Style */
         .color-card {
             border-radius: 16px;
-            padding: 25px;
+            padding: 18px;
             color: white;
-            cursor: pointer;
             transition: transform 0.2s, box-shadow 0.2s;
             display: flex;
             flex-direction: column;
-            justify-content: center;
-            align-items: center;
-            text-align: center;
-            aspect-ratio: 4/3; /* Kotak sedikit persegi panjang */
+            justify-content: flex-start;
+            align-items: stretch;
+            min-height: 220px;
             box-shadow: 0 4px 10px rgba(0,0,0,0.1);
             position: relative;
             overflow: hidden;
@@ -138,8 +149,13 @@ function injectStyles() {
         }
 
         .card-title { font-family: 'Fredoka One', cursive; font-size: 1.4rem; margin-bottom: 10px; z-index:1; }
-        .card-level { background: rgba(0,0,0,0.2); padding: 5px 12px; border-radius: 20px; font-size: 0.85rem; font-weight: bold; z-index:1; }
+        .card-level { background: rgba(0,0,0,0.2); padding: 5px 12px; border-radius: 20px; font-size: 0.85rem; font-weight: bold; z-index:1; align-self:flex-start; }
         .card-icon { font-size: 2rem; margin-bottom: 10px; opacity: 0.9; z-index:1; }
+        .card-main { display:flex; flex-direction:column; align-items:flex-start; text-align:left; flex:1; cursor:pointer; z-index:1; border-radius:12px; }
+        .card-actions { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:14px; z-index:2; }
+        .card-action-btn { min-height:44px; border:1px solid rgba(255,255,255,0.35); background:rgba(255,255,255,0.18); color:white; border-radius:10px; font-weight:700; cursor:pointer; }
+        .card-action-btn.primary { background:white; color:#1e293b; }
+        .card-action-btn:focus-visible { outline:3px solid white; outline-offset:2px; }
 
         /* Variasi Warna Solid (6 Palette Rotation) */
         .bg-blue   { background-color: #2563eb; }
@@ -206,6 +222,16 @@ function injectStyles() {
         .ap-toast { background: #1e293b; color: white; padding: 12px 20px; border-radius: 30px; font-size: 0.9rem; box-shadow: 0 10px 25px rgba(0,0,0,0.2); animation: apFadeIn 0.3s ease-out; text-align: center; }
         .ap-toast.error { background: #ef4444; }
         @keyframes apFadeIn { from { opacity: 0; transform: translateY(20px) scale(0.95); } to { opacity: 1; transform: translateY(0) scale(1); } }
+        @media (max-width: 600px) {
+            .ap-header { align-items:flex-start; margin-bottom:18px; }
+            .ap-header h2 { font-size:1.45rem; }
+            .ap-header p { font-size:0.82rem; }
+            .btn-outline { min-height:44px; padding:8px 12px; }
+            .card-grid { grid-template-columns:1fr; gap:14px; }
+            .color-card { min-height:200px; padding:16px; }
+            .card-title { font-size:1.25rem; }
+            .student-preview { max-height:220px; }
+        }
     `;
     document.head.appendChild(style);
 }
@@ -274,19 +300,19 @@ async function loadPrivateClasses() {
 }
 
 // Expand / Collapse Preview Daftar Siswa per Kelas
-async function toggleStudentPreview(classId, chevronEl) {
-    const card = chevronEl.closest('.color-card');
+async function toggleStudentPreview(classId, card) {
     if (!card) return;
     const previewBox = card.querySelector(`.student-preview[data-cid="${classId}"]`);
     if (!previewBox) return;
+    const button = card.querySelector('[data-action="preview"]');
 
     const isVisible = previewBox.style.display !== 'none';
     if (isVisible) {
         previewBox.style.display = 'none';
-        chevronEl.classList.remove('rotated');
+        if (button) button.setAttribute('aria-expanded', 'false');
     } else {
         previewBox.style.display = 'block';
-        chevronEl.classList.add('rotated');
+        if (button) button.setAttribute('aria-expanded', 'true');
 
         // Load siswa jika belum di-load sebelumnya
         if (!previewBox.dataset.loaded) {
@@ -362,13 +388,22 @@ function renderCards(classes, container) {
 
         return `
             <div class="color-card ${colorClass}" data-cid="${cid}" data-cname="${cname}" data-lid="${lid}" data-lkode="${lkode}" data-subid="${subid}" data-subname="${subname}">
-                <div class="card-header-row">
-                    <i class="fas ${iconClass} card-icon"></i>
-                    <div class="card-student-count" data-cid="${cid}"><i class="fas fa-spinner fa-spin fa-xs"></i></div>
-                    <i class="fas fa-chevron-down card-chevron" style="color:rgba(255,255,255,0.7); font-size:0.9rem;"></i>
+                <div class="card-main" tabindex="0" role="button" aria-label="Buka monitoring ${cnameDisplay}">
+                    <div class="card-header-row">
+                        <i class="fas ${iconClass} card-icon"></i>
+                        <div class="card-student-count" data-cid="${cid}"><i class="fas fa-spinner fa-spin fa-xs"></i></div>
+                    </div>
+                    <div class="card-title">${cnameDisplay}</div>
+                    <span class="card-level">${escapeHtml(levelKode)}${escapeHtml(subDisplay)}</span>
                 </div>
-                <div class="card-title">${cnameDisplay}</div>
-                <span class="card-level">${escapeHtml(levelKode)}${escapeHtml(subDisplay)}</span>
+                <div class="card-actions">
+                    <button type="button" class="card-action-btn" data-action="preview" aria-expanded="false">
+                        <i class="fas fa-users"></i> Siswa
+                    </button>
+                    <button type="button" class="card-action-btn primary" data-action="open">
+                        <i class="fas fa-arrow-right"></i> Monitoring
+                    </button>
+                </div>
                 <!-- Expandable Student Preview -->
                 <div class="student-preview" data-cid="${cid}" style="display:none;"></div>
             </div>
