@@ -21,6 +21,7 @@ let attendanceMap = {};
 let achievementScoreMap = {}; 
 const dirtyStudentIds = new Set();
 let billingStatusRequestId = 0;
+let billingStatusDetails = null;
 
 // --- STATE RIWAYAT (paginasi card in fondo) ---
 const HISTORY_PER_PAGE = 8;   // card per pagina
@@ -41,6 +42,7 @@ export async function init(canvas) {
         subLevelId = localStorage.getItem("activeSubLevelId");
         subLevelName = localStorage.getItem("activeSubLevelName") || "";
         billingStatusRequestId++;
+        billingStatusDetails = null;
         currentSessionId = null;
         dirtyStudentIds.clear();
         sessionTargets = [];
@@ -77,13 +79,10 @@ export async function init(canvas) {
                     <div id="session-status" class="status-badge">BARU</div>
                 </div>
 
-                <div id="billing-period-status" class="billing-period-status checking" role="status" aria-live="polite">
+                <button id="billing-period-trigger" type="button" class="billing-period-trigger checking" aria-haspopup="dialog" aria-controls="billing-period-modal" aria-expanded="false">
                     <i class="fas fa-circle-notch fa-spin"></i>
-                    <div>
-                        <strong>Memeriksa periode pembayaran...</strong>
-                        <span>Status periode dihitung dari siklus billing group ini.</span>
-                    </div>
-                </div>
+                    <span>Memeriksa periode pembayaran...</span>
+                </button>
 
                 <div class="card-section shadow-soft">
                     <div class="section-header accordion-trigger" id="head-setup">
@@ -214,6 +213,28 @@ export async function init(canvas) {
 
             </div>
             <div id="mp-toast-container" class="mp-toast-container"></div>
+            <div id="billing-period-modal" class="billing-period-modal" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="billing-modal-title">
+                <div class="billing-modal-card">
+                    <div class="billing-modal-header">
+                        <div>
+                            <h3 id="billing-modal-title">Monitoring Periode Billing</h3>
+                            <p>Ringkasan sesi periode berjalan atau periode terakhir.</p>
+                        </div>
+                        <button id="billing-modal-close" type="button" class="billing-modal-close" aria-label="Tutup">&times;</button>
+                    </div>
+                    <div id="billing-modal-summary" class="billing-modal-summary"></div>
+                    <div id="billing-modal-period" class="billing-modal-period"></div>
+                    <div class="billing-modal-table-wrap">
+                        <table class="billing-modal-table">
+                            <thead>
+                                <tr><th>Tanggal</th><th>Kelas</th><th>Materi</th><th>Sesi</th><th>Status</th></tr>
+                            </thead>
+                            <tbody id="billing-modal-rows"></tbody>
+                        </table>
+                    </div>
+                    <div class="billing-modal-legend"><span class="billing-legend-current"></span> Periode berjalan <span class="billing-legend-over"></span> Periode selesai / sesi di luar kuota</div>
+                </div>
+            </div>
         `;
 
         await setupLogic();
@@ -235,8 +256,7 @@ export async function init(canvas) {
 // 2. CSS STYLING
 // ==========================================
 function injectStyles() {
-    if (document.getElementById('monitoring-private-css')) return;
-    const style = document.createElement('style');
+    const style = document.getElementById('monitoring-private-css') || document.createElement('style');
     style.id = 'monitoring-private-css';
     style.textContent = `
         /* Main Layout */
@@ -286,19 +306,37 @@ function injectStyles() {
         .mp-toast { background:#1e293b; color:white; border-radius:12px; padding:12px 16px; text-align:center; font-size:0.88rem; box-shadow:0 10px 30px rgba(15,23,42,0.25); animation:fadeIn 0.2s ease-out; }
         .mp-toast.error { background:#dc2626; }
         .mp-toast.success { background:#15803d; }
-        .billing-period-status { display:flex; align-items:flex-start; gap:12px; padding:14px 16px; margin-bottom:18px; border-radius:12px; border:1px solid #e2e8f0; background:#f8fafc; color:#334155; }
-        .billing-period-status > i { margin-top:2px; font-size:1.1rem; }
-        .billing-period-status strong, .billing-period-status span { display:block; }
-        .billing-period-status strong { font-size:.9rem; }
-        .billing-period-status span { margin-top:3px; font-size:.8rem; line-height:1.45; color:#64748b; }
-        .billing-period-status.covered { background:#f0fdf4; border-color:#bbf7d0; color:#166534; }
-        .billing-period-status.covered span { color:#15803d; }
-        .billing-period-status.partial { background:#fff7ed; border-color:#fed7aa; color:#9a3412; }
-        .billing-period-status.partial span { color:#c2410c; }
-        .billing-period-status.outside, .billing-period-status.before { background:#fef2f2; border-color:#fecaca; color:#991b1b; }
-        .billing-period-status.outside span, .billing-period-status.before span { color:#b91c1c; }
-        .billing-period-status.warning { background:#fffbeb; border-color:#fde68a; color:#92400e; }
-        .billing-period-status.warning span { color:#a16207; }
+        .billing-period-trigger { min-height:44px; display:inline-flex; align-items:center; gap:9px; margin-bottom:18px; padding:9px 14px; border:1px solid #bfdbfe; border-radius:11px; background:#eff6ff; color:#1d4ed8; font-weight:800; cursor:pointer; }
+        .billing-period-trigger:hover { background:#dbeafe; }
+        .billing-period-trigger:focus-visible, .billing-modal-close:focus-visible { outline:3px solid #60a5fa; outline-offset:2px; }
+        .billing-period-trigger.partial, .billing-period-trigger.outside, .billing-period-trigger.before, .billing-period-trigger.warning { border-color:#fecaca; background:#fef2f2; color:#b91c1c; }
+        .billing-period-trigger.checking { border-color:#e2e8f0; background:#f8fafc; color:#64748b; }
+        .billing-period-modal { position:fixed; inset:0; z-index:9900; display:flex; align-items:center; justify-content:center; padding:18px; background:rgba(15,23,42,.58); }
+        .billing-modal-card { width:min(900px,96vw); max-height:88vh; overflow:hidden; display:flex; flex-direction:column; background:white; border-radius:16px; box-shadow:0 24px 70px rgba(15,23,42,.3); }
+        .billing-modal-header { display:flex; justify-content:space-between; align-items:flex-start; gap:12px; padding:18px 20px; border-bottom:1px solid #e2e8f0; }
+        .billing-modal-header h3 { margin:0; color:#1e293b; font-size:1.1rem; }
+        .billing-modal-header p { margin:4px 0 0; color:#64748b; font-size:.82rem; }
+        .billing-modal-close { width:44px; height:44px; flex:0 0 auto; border:0; border-radius:10px; background:#f1f5f9; color:#475569; font-size:1.6rem; cursor:pointer; }
+        .billing-modal-summary { margin:16px 20px 10px; padding:12px 14px; border:1px solid #bfdbfe; border-radius:10px; background:#eff6ff; color:#1e40af; font-size:.87rem; line-height:1.5; }
+        .billing-modal-summary.warning { border-color:#fecaca; background:#fef2f2; color:#991b1b; }
+        .billing-modal-period { padding:2px 20px 10px; color:#334155; font-size:.86rem; font-weight:800; }
+        .billing-modal-table-wrap { flex:1 1 auto; min-height:100px; max-height:48vh; overflow:auto; margin:0 20px; border:1px solid #e2e8f0; border-radius:10px; }
+        .billing-modal-table { width:100%; min-width:680px; table-layout:fixed; border-collapse:collapse; }
+        .billing-modal-table th, .billing-modal-table td { padding:11px 12px; border-bottom:1px solid #e2e8f0; text-align:left; vertical-align:top; font-size:.82rem; line-height:1.45; overflow-wrap:anywhere; }
+        .billing-modal-table th:nth-child(1), .billing-modal-table td:nth-child(1) { width:15%; white-space:nowrap; }
+        .billing-modal-table th:nth-child(2), .billing-modal-table td:nth-child(2) { width:16%; }
+        .billing-modal-table th:nth-child(3), .billing-modal-table td:nth-child(3) { width:30%; }
+        .billing-modal-table th:nth-child(4), .billing-modal-table td:nth-child(4) { width:11%; white-space:nowrap; }
+        .billing-modal-table th:nth-child(5), .billing-modal-table td:nth-child(5) { width:28%; }
+        .billing-modal-table th { position:sticky; top:0; z-index:1; background:#f1f5f9; color:#475569; }
+        .billing-modal-table tr:last-child td { border-bottom:0; }
+        .billing-modal-table tr.outside-row td { background:#fef2f2; color:#991b1b; }
+        .billing-modal-table tr.selected-row td { box-shadow:inset 0 0 0 1px #60a5fa; }
+        .billing-period-pill { display:inline-block; max-width:100%; padding:4px 8px; border-radius:10px; background:#dcfce7; color:#166534; font-size:.72rem; font-weight:800; line-height:1.35; text-align:center; white-space:normal; }
+        .outside-row .billing-period-pill { background:#fee2e2; color:#991b1b; }
+        .billing-modal-legend { display:flex; align-items:center; gap:7px; flex-wrap:wrap; padding:12px 20px 16px; color:#64748b; font-size:.75rem; }
+        .billing-legend-current, .billing-legend-over { width:12px; height:12px; border-radius:3px; background:#dcfce7; border:1px solid #86efac; }
+        .billing-legend-over { margin-left:10px; background:#fee2e2; border-color:#fca5a5; }
         
         .variant-0 { background: linear-gradient(135deg, #4d97ff, #2563eb); }
         .variant-1 { background: linear-gradient(135deg, #ffab19, #f59e0b); }
@@ -357,6 +395,14 @@ function injectStyles() {
             .std-card { padding:18px; }
             .trophy-icon { min-width:44px; min-height:44px; display:inline-flex; align-items:center; justify-content:center; }
             .btn-save-std { min-height:44px; }
+            .billing-period-trigger { width:100%; justify-content:center; }
+            .billing-period-modal { padding:10px; }
+            .billing-modal-card { width:100%; max-height:92vh; border-radius:14px; }
+            .billing-modal-header { padding:14px; }
+            .billing-modal-summary { margin:12px 14px 8px; }
+            .billing-modal-period { padding:2px 14px 8px; }
+            .billing-modal-table-wrap { margin:0 14px; }
+            .billing-modal-legend { padding:10px 14px 14px; }
         }
 
         /* --- SUGGESTION MATERI (mirip absensi-harian) --- */
@@ -416,7 +462,7 @@ function injectStyles() {
         .merge-preview { background:#f0fdf4; border:1px solid #bbf7d0; border-radius:8px; padding:10px 12px; font-size:0.8rem; color:#15803d; margin-top:8px; display:none; }
 
     `;
-    document.head.appendChild(style);
+    if (!style.parentNode) document.head.appendChild(style);
 }
 
 // ==========================================
@@ -437,6 +483,23 @@ async function setupLogic() {
 }
 
 function setupEventListeners() {
+    const billingTrigger = document.getElementById('billing-period-trigger');
+    const billingModal = document.getElementById('billing-period-modal');
+    const billingClose = document.getElementById('billing-modal-close');
+    billingTrigger.onclick = () => {
+        renderBillingModal();
+        billingModal.style.display = 'flex';
+        billingTrigger.setAttribute('aria-expanded', 'true');
+        billingClose.focus();
+    };
+    billingClose.onclick = closeBillingModal;
+    billingModal.onclick = (event) => {
+        if (event.target === billingModal) closeBillingModal();
+    };
+    billingModal.onkeydown = (event) => {
+        if (event.key === 'Escape') closeBillingModal();
+    };
+
     // Tombol Back Konsisten
     document.getElementById('btn-back').onclick = async () => {
         if (dirtyStudentIds.size > 0) {
@@ -599,9 +662,10 @@ async function fetchStudents() {
 }
 
 async function refreshBillingPeriodStatus() {
-    const box = document.getElementById('billing-period-status');
-    if (!box) return;
+    const trigger = document.getElementById('billing-period-trigger');
+    if (!trigger) return;
     const requestId = ++billingStatusRequestId;
+    billingStatusDetails = null;
 
     const date = document.getElementById('tglPertemuan')?.value || '';
     const sessionCount = Number(document.getElementById('jumlahSesi')?.value) || 1;
@@ -610,8 +674,9 @@ async function refreshBillingPeriodStatus() {
         return;
     }
 
-    box.className = 'billing-period-status checking';
-    box.innerHTML = '<i class="fas fa-circle-notch fa-spin"></i><div><strong>Memeriksa periode pembayaran...</strong><span>Mencocokkan tanggal dan jumlah sesi dengan billing group.</span></div>';
+    trigger.className = 'billing-period-trigger checking';
+    trigger.innerHTML = '<i class="fas fa-circle-notch fa-spin"></i><span>Memeriksa periode pembayaran...</span>';
+    if (document.getElementById('billing-period-modal')?.style.display === 'flex') renderBillingModal();
 
     try {
         const { data: classData, error: classError } = await supabase
@@ -654,7 +719,7 @@ async function refreshBillingPeriodStatus() {
 
         const { data: sessions, error: sessionsError } = await supabase
             .from('pertemuan_private')
-            .select('id, class_id, tanggal, jumlah_sesi')
+            .select('id, class_id, tanggal, jumlah_sesi, class_private(name), materi_private(judul)')
             .in('class_id', classIds)
             .order('tanggal', { ascending: true });
         if (requestId !== billingStatusRequestId) return;
@@ -667,18 +732,21 @@ async function refreshBillingPeriodStatus() {
             id: targetId,
             class_id: classId,
             tanggal: date,
-            jumlah_sesi: sessionCount
+            jumlah_sesi: sessionCount,
+            class_private: { name: localStorage.getItem('activePrivateClassName') || 'Kelas Private' },
+            materi_private: { judul: document.getElementById('materiUtama')?.value.trim() || '—' }
         };
         if (existing) Object.assign(existing, targetSession);
         else groupSessions.push(targetSession);
 
         const allocation = allocateBillingSession(groupSessions, periods, targetId);
+        const billingDetails = { allocation, periods, sessions: groupSessions, targetId, sessionCount };
         if (allocation.beforeFirstPeriod) {
-            renderBillingPeriodStatus('before', 'Pertemuan sebelum periode pembayaran.', `Tanggal sesi ${formatBillingDate(date)} lebih awal dari periode pertama (${formatBillingDate(periods[0].start_date)}).`);
+            renderBillingPeriodStatus('before', 'Pertemuan sebelum periode pembayaran.', `Tanggal sesi ${formatBillingDate(date)} lebih awal dari periode pertama (${formatBillingDate(periods[0].start_date)}).`, billingDetails);
             return;
         }
         if (!allocation.coveredUnits) {
-            renderBillingPeriodStatus('outside', 'Di luar periode pembayaran.', 'Kuota seluruh periode yang sudah dideklarasikan telah terpakai. Perlu deklarasi periode berikutnya.');
+            renderBillingPeriodStatus('outside', 'Di luar periode pembayaran.', 'Kuota seluruh periode yang sudah dideklarasikan telah terpakai. Perlu deklarasi periode berikutnya.', billingDetails);
             return;
         }
 
@@ -693,7 +761,8 @@ async function refreshBillingPeriodStatus() {
             renderBillingPeriodStatus(
                 allocation.coveredUnits < sessionCount ? 'partial' : 'covered',
                 'Sebagian pertemuan melewati kuota pembayaran.',
-                `${segments.join(' · ')}. Sisa ${allocation.uncoveredUnits} sesi belum tercakup; deklarasikan periode berikutnya.`
+                `${segments.join(' · ')}. Sisa ${allocation.uncoveredUnits} sesi belum tercakup; deklarasikan periode berikutnya.`,
+                billingDetails
             );
             return;
         }
@@ -701,7 +770,8 @@ async function refreshBillingPeriodStatus() {
         renderBillingPeriodStatus(
             'covered',
             'Pertemuan masih dalam periode pembayaran.',
-            `${segments.join(' · ')}${allocation.segments.length > 1 ? ' (pertemuan terbagi ke beberapa periode).' : '.'}`
+            `${segments.join(' · ')}${allocation.segments.length > 1 ? ' (pertemuan terbagi ke beberapa periode).' : '.'}`,
+            billingDetails
         );
     } catch (error) {
         if (requestId !== billingStatusRequestId) return;
@@ -719,13 +789,17 @@ function allocateBillingSession(sessions, periods, targetId) {
         .sort((a, b) => a.tanggal.localeCompare(b.tanggal) || a._order - b._order);
     const firstStart = orderedPeriods[0].start_date;
     const target = orderedSessions.find(session => session.id === targetId);
-    if (!target || target.tanggal < firstStart) return { beforeFirstPeriod: true, coveredUnits: 0, uncoveredUnits: 0, segments: [] };
+    const periodSessions = new Map(orderedPeriods.map(period => [period.id, []]));
+    const outsideSessions = [];
+    if (!target) return { beforeFirstPeriod: true, coveredUnits: 0, uncoveredUnits: 0, segments: [], periodSessions, outsideSessions, activePeriodId: orderedPeriods[0].id };
+    const beforeFirstPeriod = target.tanggal < firstStart;
+    if (beforeFirstPeriod) outsideSessions.push({ session: target, units: Math.max(1, Number(target.jumlah_sesi) || 1) });
 
     const pending = orderedSessions.filter(session => session.tanggal >= firstStart);
     let periodIndex = 0;
     let used = 0;
     let coveredUnits = 0;
-    let uncoveredUnits = 0;
+    let uncoveredUnits = beforeFirstPeriod ? Math.max(1, Number(target.jumlah_sesi) || 1) : 0;
     const segments = [];
 
     for (const session of pending) {
@@ -733,6 +807,12 @@ function allocateBillingSession(sessions, periods, targetId) {
         while (remaining > 0 && periodIndex < orderedPeriods.length) {
             const quota = Math.max(1, Number(orderedPeriods[periodIndex].quota_sessions) || 4);
             const take = Math.min(remaining, quota - used);
+            periodSessions.get(orderedPeriods[periodIndex].id).push({
+                session,
+                units: take,
+                usedStart: used + 1,
+                usedEnd: used + take
+            });
             if (session.id === targetId && take > 0) {
                 coveredUnits += take;
                 const current = segments.find(segment => segment.periodId === orderedPeriods[periodIndex].id);
@@ -746,15 +826,29 @@ function allocateBillingSession(sessions, periods, targetId) {
                 used = 0;
             }
         }
-        if (session.id === targetId) uncoveredUnits = remaining;
+        if (remaining > 0) {
+            outsideSessions.push({ session, units: remaining });
+            if (session.id === targetId) uncoveredUnits = remaining;
+        }
     }
 
-    return { beforeFirstPeriod: false, coveredUnits, uncoveredUnits, segments };
+    const activePeriodComplete = periodIndex >= orderedPeriods.length;
+    const activePeriodIndex = Math.min(periodIndex, orderedPeriods.length - 1);
+    return {
+        beforeFirstPeriod,
+        coveredUnits,
+        uncoveredUnits,
+        segments,
+        periodSessions,
+        outsideSessions,
+        activePeriodId: orderedPeriods[activePeriodIndex].id,
+        activePeriodComplete
+    };
 }
 
-function renderBillingPeriodStatus(state, title, detail) {
-    const box = document.getElementById('billing-period-status');
-    if (!box) return;
+function renderBillingPeriodStatus(state, title, detail, details = null) {
+    const trigger = document.getElementById('billing-period-trigger');
+    if (!trigger) return;
     const icon = state === 'covered'
         ? 'fa-circle-check'
         : state === 'partial'
@@ -763,8 +857,86 @@ function renderBillingPeriodStatus(state, title, detail) {
                 ? 'fa-triangle-exclamation'
                 : 'fa-circle-info';
     const previewNote = currentSessionId ? '' : ' Perhitungan ini masih pratinjau; sesi belum disimpan.';
-    box.className = `billing-period-status ${state}`;
-    box.innerHTML = `<i class="fas ${icon}"></i><div><strong>${escapeHtml(title)}</strong><span>${escapeHtml(detail + previewNote)}</span></div>`;
+    billingStatusDetails = { state, title, detail: detail + previewNote, ...(details || {}) };
+    trigger.className = `billing-period-trigger ${state}`;
+    trigger.innerHTML = `<i class="fas ${icon}"></i><span>${escapeHtml(title)}</span>`;
+    trigger.setAttribute('aria-label', `${title} ${detail + previewNote} Buka detail billing.`);
+    if (document.getElementById('billing-period-modal')?.style.display === 'flex') renderBillingModal();
+}
+
+function renderBillingModal() {
+    const summary = document.getElementById('billing-modal-summary');
+    const periodLabel = document.getElementById('billing-modal-period');
+    const rows = document.getElementById('billing-modal-rows');
+    if (!summary || !periodLabel || !rows) return;
+
+    const details = billingStatusDetails;
+    if (!details) {
+        summary.className = 'billing-modal-summary warning';
+        summary.textContent = 'Status billing belum tersedia. Periksa tanggal sesi dan koneksi data.';
+        periodLabel.textContent = '';
+        rows.innerHTML = '<tr><td colspan="5">Belum ada data periode untuk ditampilkan.</td></tr>';
+        return;
+    }
+
+    summary.className = `billing-modal-summary${['outside', 'partial', 'before', 'warning'].includes(details.state) ? ' warning' : ''}`;
+    summary.textContent = `${details.title} ${details.detail}`;
+    const periods = details.periods || [];
+    const allocation = details.allocation;
+    if (!periods.length || !allocation?.activePeriodId) {
+        periodLabel.textContent = 'Periode berjalan belum tersedia.';
+        rows.innerHTML = '<tr><td colspan="5">Belum ada periode pembayaran yang dideklarasikan.</td></tr>';
+        return;
+    }
+
+    const activeIndex = periods.findIndex(period => period.id === allocation.activePeriodId);
+    const activePeriod = periods[activeIndex];
+    const quota = Number(activePeriod.quota_sessions) || 4;
+    const activeItems = allocation.periodSessions.get(activePeriod.id) || [];
+    const outsideItems = (allocation.outsideSessions || [])
+        .filter(item => item.session.id === details.targetId);
+    const activeUsed = activeItems.reduce((sum, item) => sum + item.units, 0);
+    const periodState = allocation.activePeriodComplete ? 'Selesai' : 'Berjalan';
+    periodLabel.textContent = `${activePeriod.periode_label || `Siklus ${activeIndex + 1}`} · ${periodState} · mulai ${formatBillingDate(activePeriod.start_date)} · kuota ${activeUsed}/${quota} sesi`;
+
+    const renderRow = (item, outside, periodComplete = false) => {
+        const session = item.session;
+        const className = session.class_private?.name || 'Kelas Private';
+        const materi = session.materi_private?.judul || '—';
+        const selected = session.id === details.targetId ? ' selected-row' : '';
+        const needsRed = outside || periodComplete;
+        const rowClass = `${needsRed ? 'outside-row' : ''}${selected}`;
+        const now = new Date();
+        const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+        const statusText = outside
+            ? (session.tanggal < today ? 'Lewat kuota' : 'Belum tercakup')
+            : periodComplete
+                ? `Periode selesai · ${item.usedStart}–${item.usedEnd}`
+                : `Periode berjalan · ${item.usedStart}–${item.usedEnd}`;
+        const rowDate = formatBillingDate(session.tanggal);
+        return `<tr class="${rowClass}">
+            <td>${rowDate}</td>
+            <td>${escapeHtml(className)}</td>
+            <td>${escapeHtml(materi)}</td>
+            <td>${item.units} sesi</td>
+            <td><span class="billing-period-pill">${escapeHtml(statusText)}</span></td>
+        </tr>`;
+    };
+
+    const tableRows = [
+        ...activeItems.map(item => renderRow(item, false, allocation.activePeriodComplete)),
+        ...outsideItems.map(item => renderRow(item, true))
+    ];
+    rows.innerHTML = tableRows.length
+        ? tableRows.join('')
+        : '<tr><td colspan="5">Belum ada pertemuan pada periode berjalan.</td></tr>';
+}
+
+function closeBillingModal() {
+    const modal = document.getElementById('billing-period-modal');
+    if (modal) modal.style.display = 'none';
+    document.getElementById('billing-period-trigger')?.setAttribute('aria-expanded', 'false');
+    document.getElementById('billing-period-trigger')?.focus();
 }
 
 function formatBillingDate(value) {
